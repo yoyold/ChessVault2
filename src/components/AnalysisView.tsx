@@ -6,6 +6,7 @@ import { Board } from './Board';
 import { MoveList } from './MoveList';
 import { EvalGraph } from './EvalGraph';
 import { Explorer } from './Explorer';
+import { MasterExplorer } from './MasterExplorer';
 import { DateInput, Field, Modal } from './ui';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
@@ -22,7 +23,7 @@ import { TIME_NOTE_HEADER, fmtClock, hasTimes, moveTimes, parseTimeControl } fro
 import { emptyFilter, setFilter, setView } from '../lib/store';
 import { validateFen } from 'chess.js';
 
-type Tab = 'moves' | 'report' | 'explorer' | 'time' | 'note';
+type Tab = 'moves' | 'report' | 'explorer' | 'masters' | 'time' | 'note';
 
 function pvSan(fen: string, pv: string[], max = 12): { text: string; first?: string } {
   const c = new Chess(fen);
@@ -371,6 +372,7 @@ export function AnalysisView() {
             <button className={tab === 'moves' ? 'on' : ''} onClick={() => setTab('moves')}>Notation</button>
             <button className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>Report</button>
             <button className={tab === 'explorer' ? 'on' : ''} onClick={() => setTab('explorer')}>Eröffnungsbaum</button>
+            <button className={tab === 'masters' ? 'on' : ''} onClick={() => setTab('masters')}>Meister</button>
             <button className={tab === 'time' ? 'on' : ''} onClick={() => setTab('time')}>Zeit{hasTimes(line) || h[TIME_NOTE_HEADER] ? ' •' : ''}</button>
             <button className={tab === 'note' ? 'on' : ''} onClick={() => setTab('note')}>Notiz{noteFor(cur.fen) ? ' •' : ''}</button>
           </div>
@@ -484,6 +486,7 @@ export function AnalysisView() {
           )}
 
           {tab === 'explorer' && <Explorer fen={cur.fen} sans={sans} standard={standard} onPlay={san => play(san)} />}
+          {tab === 'masters' && <MasterExplorer fen={cur.fen} sans={sans} standard={standard} onPlay={san => play(san)} />}
           {tab === 'time' && <TimeUsage key={root.id} line={line} cur={cur} onSelect={go} />}
           {tab === 'note' && <PositionNote fen={cur.fen} />}
         </div>
