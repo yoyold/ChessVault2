@@ -122,6 +122,15 @@ export function AnalysisView() {
     toast(n ? `${n} ${n === 1 ? 'Zug' : 'Züge'} ins ${sideName(side)}-Repertoire übernommen.` : 'Diese Variante steht schon im Repertoire.');
   };
   const walk = (n: Node, f: (x: Node) => void) => { f(n); n.children.forEach(ch => walk(ch, f)); };
+  /** Takes the engine/bot mark off every variation of the game – they count as the owner's again. */
+  const ownAllVariations = () => {
+    const sess = state.session;
+    let n = 0;
+    walk(sess.game.root, x => { if (x.vBot) { x.vBot = undefined; n++; } });
+    if (!n) { toast('Diese Partie hat keine Engine-Varianten.'); return; }
+    sess.dirty = true; bump();
+    toast(`${n} ${n === 1 ? 'Variante gilt' : 'Varianten gelten'} jetzt als eigene.`);
+  };
   const stripAll = (what: 'comments' | 'variations') => {
     if (!confirm(what === 'comments' ? 'Alle Kommentare, Symbole und Markierungen dieser Partie entfernen?' : 'Alle Varianten dieser Partie entfernen?')) return;
     const sess = state.session;
@@ -332,6 +341,7 @@ export function AnalysisView() {
               {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire</button>}
               {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire</button>}
               <button onClick={() => { setFilter({ ...emptyFilter(), fen: cur.fen }); setView('db'); }}>Partien mit dieser Stellung suchen</button>
+              <button onClick={() => ownAllVariations()}>Alle Varianten als eigene markieren</button>
               <button onClick={() => stripAll('comments')}>Alle Kommentare entfernen</button>
               <button onClick={() => stripAll('variations')}>Alle Varianten entfernen</button>
               <button onClick={() => openNewGame()}>Neue Partie / leeres Brett</button>
