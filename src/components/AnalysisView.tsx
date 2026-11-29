@@ -6,7 +6,7 @@ import { Board } from './Board';
 import { MoveList } from './MoveList';
 import { EvalGraph } from './EvalGraph';
 import { Explorer } from './Explorer';
-import { Field, Modal } from './ui';
+import { DateInput, Field, Modal } from './ui';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
@@ -15,6 +15,7 @@ import { NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
 import { addLines, sideName } from '../lib/repertoire';
 import { noteFor } from '../lib/notes';
+import { normalizeDate } from '../lib/meta';
 import { PositionNote } from './NotesView';
 import { TimeUsage } from './TimeUsage';
 import { TIME_NOTE_HEADER, fmtClock, hasTimes, moveTimes, parseTimeControl } from '../lib/clock';
@@ -510,8 +511,8 @@ export function AnalysisView() {
 function HeaderDialog({ onClose }: { onClose: () => void }) {
   const s = state.session;
   const [h, setH] = useState({ ...s.game.headers });
-  const inp = (k: string, ph = '') => (
-    <input value={h[k] && h[k] !== '?' ? h[k] : ''} placeholder={ph} onChange={e => setH({ ...h, [k]: e.target.value })} />
+  const inp = (k: string) => (
+    <input value={h[k] && h[k] !== '?' ? h[k] : ''} onChange={e => setH({ ...h, [k]: e.target.value })} />
   );
   return (
     <Modal title="Partiedaten" onClose={onClose}>
@@ -519,7 +520,7 @@ function HeaderDialog({ onClose }: { onClose: () => void }) {
         <Field label="Weiß">{inp('White')}</Field><Field label="Elo Weiß">{inp('WhiteElo')}</Field>
         <Field label="Schwarz">{inp('Black')}</Field><Field label="Elo Schwarz">{inp('BlackElo')}</Field>
         <Field label="Turnier / Event">{inp('Event')}</Field><Field label="Ort">{inp('Site')}</Field>
-        <Field label="Datum">{inp('Date', 'JJJJ.MM.TT')}</Field><Field label="Runde">{inp('Round')}</Field>
+        <Field label="Datum"><DateInput value={h.Date || ''} onChange={v => setH({ ...h, Date: v })} /></Field><Field label="Runde">{inp('Round')}</Field>
         <Field label="Kommentator (Annotator)">{inp('Annotator')}</Field>
         <Field label="Ergebnis">
           <select value={h.Result || '*'} onChange={e => setH({ ...h, Result: e.target.value })}>
@@ -531,6 +532,7 @@ function HeaderDialog({ onClose }: { onClose: () => void }) {
         <button className="btn" onClick={onClose}>Abbrechen</button>
         <button className="btn primary" onClick={() => {
           for (const k of Object.keys(h)) if (!h[k]) h[k] = '?';
+          h.Date = normalizeDate(h.Date);
           s.game.headers = h; s.dirty = true; bump(); onClose();
         }}>Übernehmen</button>
       </div>

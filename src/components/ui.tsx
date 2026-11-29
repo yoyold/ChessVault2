@@ -1,4 +1,5 @@
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
+import { normalizeDate } from '../lib/meta';
 
 const ICONS: Record<string, string> = {
   db: 'M4 5c0-1.1 2.7-2 6-2s6 .9 6 2v10c0 1.1-2.7 2-6 2s-6-.9-6-2V5zM4 5c0 1.1 2.7 2 6 2s6-.9 6-2M4 10c0 1.1 2.7 2 6 2s6-.9 6-2',
@@ -41,6 +42,51 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
+}
+
+const UNKNOWN_DATE = '????.??.??';
+
+/** 'YYYY.MM.DD' -> 'YYYY-MM-DD' for the native picker; '' for the partial dates PGN allows. */
+const isoOfPgnDate = (v: string) => {
+  const m = /^(\d{4})\.(\d{2})\.(\d{2})$/.exec(v);
+  if (!m) return '';
+  const [, y, mo, d] = m;
+  const t = new Date(`${y}-${mo}-${d}T00:00:00Z`);
+  const real = t.getUTCFullYear() === +y && t.getUTCMonth() + 1 === +mo && t.getUTCDate() === +d;
+  return real ? `${y}-${mo}-${d}` : '';
+};
+
+/**
+ * PGN date: a calendar picker for complete dates, with a text fallback for the partial ones PGN allows
+ * (`2024.??.??` for an old game whose day is unknown). Emits the normalized PGN form.
+ */
+export function DateInput({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const iso = isoOfPgnDate(value);
+  const [free, setFree] = useState(!iso && !!value && value !== UNKNOWN_DATE);
+  return (
+    <span className="date-input">
+      {free ? (
+        <input
+          value={value === UNKNOWN_DATE ? '' : value}
+          placeholder="JJJJ.MM.TT"
+          onChange={e => onChange(e.target.value)}
+          onBlur={e => onChange(normalizeDate(e.target.value))}
+        />
+      ) : (
+        <input
+          type="date"
+          value={iso}
+          onChange={e => onChange(e.target.value ? e.target.value.replace(/-/g, '.') : UNKNOWN_DATE)}
+        />
+      )}
+      <button
+        type="button"
+        className="btn small"
+        title={free ? 'Datum im Kalender wählen' : 'Nur Jahr oder Jahr und Monat eingeben'}
+        onClick={() => { setFree(!free); onChange(normalizeDate(value)); }}
+      >{free ? 'Kalender' : 'Ungenau'}</button>
+    </span>
+  );
 }
 
 export function WdlBar({ w, d, b }: { w: number; d: number; b: number }) {

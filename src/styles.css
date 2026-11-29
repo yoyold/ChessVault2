@@ -249,6 +249,10 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .rating-x { display: flex; justify-content: space-between; font: calc(11.5 * var(--u)) var(--mono); color: var(--muted); margin-top: calc(4 * var(--u)); }
 .settings { max-width: calc(780 * var(--u)); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(calc(220 * var(--u)), 1fr)); gap: calc(10 * var(--u)) calc(14 * var(--u)); margin-bottom: calc(12 * var(--u)); }
+.date-input { display: flex; gap: calc(6 * var(--u)); align-items: stretch; min-width: 0; }
+.date-input input { flex: 1; }
+.date-input input[type='date']::-webkit-calendar-picker-indicator { cursor: pointer; opacity: .65; }
+.date-input input[type='date']:hover::-webkit-calendar-picker-indicator { opacity: 1; }
 .steps { color: var(--text2); padding-left: calc(20 * var(--u)); margin: 0 0 calc(12 * var(--u)); display: flex; flex-direction: column; gap: calc(4 * var(--u)); } .steps b { color: var(--text); font-weight: 600; }
 .pill { font: 400 calc(13 * var(--u)) var(--sans); color: var(--muted); letter-spacing: 0; }
 .pill.idle { color: var(--good); } .pill.error { color: var(--danger); } .pill.busy { color: var(--accent); }
