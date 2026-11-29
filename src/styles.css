@@ -225,6 +225,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 
 .exp-head { padding: calc(10 * var(--u)) calc(12 * var(--u)); display: flex; flex-direction: column; }
 .exp-head strong { font-family: var(--head); font-weight: 600; }
+.exp-err { color: var(--danger); font-size: calc(13 * var(--u)); }
 .exp-table { width: 100%; border-collapse: collapse; }
 .exp-table th { font-size: calc(13 * var(--u)); color: var(--muted); text-align: left; padding: calc(3 * var(--u)) calc(12 * var(--u)); font-weight: 400; } .exp-table th.num { text-align: right; font-family: inherit; }
 .exp-table td { padding: calc(5 * var(--u)) calc(12 * var(--u)); border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); max-width: calc(200 * var(--u)); }
