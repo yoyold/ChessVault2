@@ -2,8 +2,10 @@
 // Machine-made comments and variations are stored with the PGN command [%bot] and shown in a different
 // colour, so they never mix with the owner's own words.
 //
-// A game whose `Annotator` header names a bot is treated as entirely machine-annotated the first time it is
-// read (as long as it carries no [%bot] markers yet); from then on the markers written by the app decide.
+// A game whose `Annotator` header names a bot has its comments read as the bot's the first time it is read
+// (as long as it carries no [%bot] markers yet); from then on the markers written by the app decide.
+// Variations are never derived from the header: a line is machine-made only where a [%bot] marker says so,
+// because a game analysed by an engine still holds the owner's own lines.
 
 export const DEFAULT_BOTS = 'Hermes, Stockfish, Engine, lichess.org, Chess.com, Komodo, Leela, Lc0, Dragon, ChessVault2';
 export const BOT_MARK = '[%bot]';

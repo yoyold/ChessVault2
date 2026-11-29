@@ -143,10 +143,13 @@ export function parseGame(pgn: string): Game {
     if (ch === '{') {
       const end = text.indexOf('}', i);
       let raw = text.slice(i + 1, end < 0 ? n : end).replace(/\s+/g, ' ').trim();
-      const bot = allBot || raw.includes(BOT_MARK);
+      const marked = raw.includes(BOT_MARK);
+      const bot = allBot || marked;
       raw = raw.replace(BOT_RE, ' ');
       const { text: c, shapes, clk, emt, ev, evMate } = splitShapes(raw);
-      if (afterOpen) { if (c) pendingPre = pendingPre ? pendingPre + ' ' + c : c; if (bot) pendingBot = true; }
+      // only an explicit marker makes a variation machine-made: a bot-named Annotator says who wrote the
+      // comments, not that every line in the game was found by an engine
+      if (afterOpen) { if (c) pendingPre = pendingPre ? pendingPre + ' ' + c : c; if (marked) pendingBot = true; }
       else {
         if (c && bot) cur.botComment = cur.botComment ? cur.botComment + ' ' + c : c;
         else if (c) cur.comment = cur.comment ? cur.comment + ' ' + c : c;
@@ -162,7 +165,7 @@ export function parseGame(pgn: string): Game {
       const end = text.indexOf('\n', i);
       i = end < 0 ? n : end + 1; continue;
     }
-    if (ch === '(') { stack.push(cur); if (cur.parent) cur = cur.parent; i++; afterOpen = true; pendingPre = ''; pendingBot = allBot; continue; }
+    if (ch === '(') { stack.push(cur); if (cur.parent) cur = cur.parent; i++; afterOpen = true; pendingPre = ''; pendingBot = false; continue; }
     if (ch === ')') { const p = stack.pop(); if (p) cur = p; i++; afterOpen = false; continue; }
     let j = i;
     while (j < n && !/[\s{}()]/.test(text[j])) j++;

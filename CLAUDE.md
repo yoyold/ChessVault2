@@ -28,7 +28,8 @@ Existing users have data under these names; changing them would orphan it:
   moves, never synced or backed up.
 - Comments have two authors: `Node.comment` (owner) and `Node.botComment` (engine/agent); `Node.vBot` marks a
   variation as machine-made. In PGN both are the command `[%bot]` (see `src/lib/annotator.ts`). A game whose
-  `Annotator` header names a bot and carries no marker yet is read as fully machine-annotated.
+  `Annotator` header names a bot and carries no marker yet has its comments read as the bot's; `vBot` is set
+  only by an explicit `[%bot]` marker, never derived from the header.
 - The inbox (`inbox/` on the data repo's default branch) merges annotations into an already stored game.
 - Changes to a stored game autosave (debounced in `bump()`, flushed when leaving); a new, never-saved game does not.
 
