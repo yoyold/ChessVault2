@@ -135,6 +135,8 @@ export function SettingsView() {
           <a href="THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Lizenzhinweise</a>
           {' · '}
           <a href="https://github.com/yoyold/ChessVault2" target="_blank" rel="noopener noreferrer">Quellcode</a>
+          {' · '}
+          <a href="https://yoyold.github.io/yoyoldhp/datenschutz.html" target="_blank" rel="noopener">Datenschutz</a>
         </p>
       </div>
     </div>
