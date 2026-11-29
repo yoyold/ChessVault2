@@ -79,11 +79,22 @@ const clockSec = (v: string) => {
   return m ? (m[1] ? +m[1] * 3600 : 0) + +m[2] * 60 + +m[3] : undefined;
 };
 
-/** Separates graphical annotations ([%cal …] arrows, [%csl …] squares) and clock times from the comment text. */
-function splitShapes(c: string): { text: string; shapes: Shape[]; clk?: number; emt?: number } {
+/**
+ * Separates the machine-readable commands of a comment from its text: graphical annotations
+ * ([%cal …] arrows, [%csl …] squares), clock times and the engine score ([%eval …]).
+ * None of them is a comment someone wrote, so a comment that holds nothing else comes back empty.
+ */
+function splitShapes(c: string): { text: string; shapes: Shape[]; clk?: number; emt?: number; ev?: number; evMate?: number } {
   const shapes: Shape[] = [];
-  let clk: number | undefined, emt: number | undefined;
-  const text = c.replace(/\[%(clk|emt)\s+([^\]]*)\]/g, (m, k: string, v: string) => {
+  let clk: number | undefined, emt: number | undefined, ev: number | undefined, evMate: number | undefined;
+  const text = c.replace(/\[%eval\s+([^\]]*)\]/g, (m, v: string) => {
+    const t = v.trim();
+    const mate = t.match(/^#([+-]?\d+)$/);
+    if (mate) { evMate = +mate[1]; return ''; }
+    if (!/^[+-]?\d+(?:\.\d+)?$/.test(t)) return m; // not a score we understand – leave it in the text
+    ev = parseFloat(t);
+    return '';
+  }).replace(/\[%(clk|emt)\s+([^\]]*)\]/g, (m, k: string, v: string) => {
     const sec = clockSec(v);
     if (sec == null) return m;
     if (k === 'clk') clk = sec; else emt = sec;
@@ -95,7 +106,13 @@ function splitShapes(c: string): { text: string; shapes: Shape[]; clk?: number; 
     }
     return '';
   }).replace(/\s+/g, ' ').trim();
-  return { text, shapes, clk, emt };
+  return { text, shapes, clk, emt, ev, evMate };
+}
+
+/** The machine-readable commands of a node, written back in Lichess' order. */
+function cmdTags(n: Node): string {
+  const ev = n.ev != null ? `[%eval ${n.ev.toFixed(2)}]` : n.evMate != null ? `[%eval #${n.evMate}]` : '';
+  return ev + (n.clk != null ? `[%clk ${pgnClock(n.clk)}]` : '') + (n.emt != null ? `[%emt ${pgnClock(n.emt)}]` : '');
 }
 
 function shapeTags(shapes?: Shape[]): string {
@@ -128,7 +145,7 @@ export function parseGame(pgn: string): Game {
       let raw = text.slice(i + 1, end < 0 ? n : end).replace(/\s+/g, ' ').trim();
       const bot = allBot || raw.includes(BOT_MARK);
       raw = raw.replace(BOT_RE, ' ');
-      const { text: c, shapes, clk, emt } = splitShapes(raw);
+      const { text: c, shapes, clk, emt, ev, evMate } = splitShapes(raw);
       if (afterOpen) { if (c) pendingPre = pendingPre ? pendingPre + ' ' + c : c; if (bot) pendingBot = true; }
       else {
         if (c && bot) cur.botComment = cur.botComment ? cur.botComment + ' ' + c : c;
@@ -136,6 +153,8 @@ export function parseGame(pgn: string): Game {
         if (shapes.length) cur.shapes = [...(cur.shapes ?? []), ...shapes];
         if (clk != null) cur.clk = clk;
         if (emt != null) cur.emt = emt;
+        if (ev != null) cur.ev = ev;
+        if (evMate != null) cur.evMate = evMate;
       }
       i = end < 0 ? n : end + 1; continue;
     }
@@ -176,7 +195,7 @@ export function serializeGame(g: Game): string {
   const keys = [...SEVEN, ...Object.keys(h).filter(k => !SEVEN.includes(k))];
   const head = keys.map(k => `[${k} "${String(h[k]).replace(/(["\\])/g, '\\$1')}"]`).join('\n');
   const out: string[] = [];
-  { const c = [g.root.comment, shapeTags(g.root.shapes)].filter(Boolean).join(' '); if (c) out.push(`{${c.replace(/}/g, ')')}}`); }
+  { const c = [g.root.comment, shapeTags(g.root.shapes), cmdTags(g.root)].filter(Boolean).join(' '); if (c) out.push(`{${c.replace(/}/g, ')')}}`); }
   if (g.root.botComment) out.push(`{${BOT_MARK} ${g.root.botComment.replace(/}/g, ')')}}`);
   const before = out.length;
   writeLine(g.root, out, true);
@@ -203,8 +222,7 @@ function moveTok(n: Node, force: boolean): string {
 
 function annot(n: Node, out: string[]): boolean {
   for (const g of n.nags ?? []) out.push('$' + g);
-  const times = (n.clk != null ? `[%clk ${pgnClock(n.clk)}]` : '') + (n.emt != null ? `[%emt ${pgnClock(n.emt)}]` : '');
-  const c = [n.comment, shapeTags(n.shapes), times].filter(Boolean).join(' ');
+  const c = [n.comment, shapeTags(n.shapes), cmdTags(n)].filter(Boolean).join(' ');
   let any = false;
   if (c) { out.push(`{${c.replace(/}/g, ')')}}`); any = true; }
   if (n.botComment) { out.push(`{${BOT_MARK} ${n.botComment.replace(/}/g, ')')}}`); any = true; }
