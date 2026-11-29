@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { GameMeta } from '../lib/db';
 import { mySide, openGame, setView, useStore } from '../lib/store';
+import { eventKey } from '../lib/meta';
 import { resultLabel } from '../lib/filter';
 import { PoolSwitch } from './PoolSwitch';
 
@@ -35,7 +36,7 @@ function build(games: GameMeta[], names: string[]): Tournament[] {
     if (!side || !g.event) continue;
     const white = side === 'w';
     const pts = g.result === '*' ? null : g.result === '1/2-1/2' ? 0.5 : (g.result === '1-0') === white ? 1 : 0;
-    const key = g.event.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+    const key = eventKey(g.event);
     const row: Row = { g, white, opp: white ? g.black : g.white, oppElo: white ? g.blackElo : g.whiteElo, myElo: white ? g.whiteElo : g.blackElo, pts };
     const list = byName.get(key);
     if (list) list.push(row); else byName.set(key, [row]);
@@ -72,7 +73,7 @@ function build(games: GameMeta[], names: string[]): Tournament[] {
     const elos = rows.map(r => r.myElo).filter(e => e > 0 && e < 4000).sort((a, b) => a - b);
     const dates = rows.map(r => r.g.date).filter(d => !d.startsWith('?')).sort((a, b) => dateKey(a).localeCompare(dateKey(b)));
     out.push({
-      key, name: rows[0].g.event, site: rows.find(r => r.g.site && !/lichess\.org|chess\.com/i.test(r.g.site))?.g.site ?? '',
+      key, name: rows[0].g.event.trim(), site: rows.find(r => r.g.site && !/lichess\.org|chess\.com/i.test(r.g.site))?.g.site ?? '',
       first: dates[0] ?? '', last: dates[dates.length - 1] ?? '',
       rows, played: done.length, points: done.reduce((s, r) => s + r.pts!, 0),
       w: done.filter(r => r.pts === 1).length, d: done.filter(r => r.pts === 0.5).length, l: done.filter(r => r.pts === 0).length,

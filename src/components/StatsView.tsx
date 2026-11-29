@@ -3,6 +3,7 @@ import { emptyFilter, myNames, mySide, setFilter, setView, useStore } from '../l
 import { WdlBar } from './ui';
 import type { GameMeta } from '../lib/db';
 import { PoolSwitch } from './PoolSwitch';
+import { eventKey } from '../lib/meta';
 
 interface Agg { n: number; w: number; d: number; l: number }
 const agg = (): Agg => ({ n: 0, w: 0, d: 0, l: 0 });
@@ -27,7 +28,7 @@ export function StatsView() {
 
   const st = useMemo(() => {
     const total = agg(), white = agg(), black = agg();
-    const byTc = new Map<string, Agg>(), years = new Map<string, Agg>(), events = new Map<string, Agg & { last: string }>(), opW = new Map<string, Agg>(), opB = new Map<string, Agg>(), opp = new Map<string, Agg>();
+    const byTc = new Map<string, Agg>(), years = new Map<string, Agg>(), events = new Map<string, Agg & { name: string; last: string }>(), opW = new Map<string, Agg>(), opB = new Map<string, Agg>(), opp = new Map<string, Agg>();
     const rating: { t: number; elo: number }[] = [];
     let accSum = 0, accN = 0;
     const bands = [agg(), agg(), agg(), agg(), agg()];
@@ -55,8 +56,9 @@ export function StatsView() {
       if (elo && oppElo) { const diff = oppElo - elo; add(bands[diff <= -200 ? 0 : diff < -50 ? 1 : diff <= 50 ? 2 : diff < 200 ? 3 : 4], r); }
       if (g.year) bump(years, String(g.year), r);
       if (g.event && !/^(rated|casual|live|let's)/i.test(g.event)) {
-        let e = events.get(g.event);
-        if (!e) events.set(g.event, (e = { ...agg(), last: g.date }));
+        const key = eventKey(g.event);
+        let e = events.get(key);
+        if (!e) events.set(key, (e = { ...agg(), name: g.event.trim(), last: g.date }));
         add(e, r); if (g.date > e.last) e.last = g.date;
       }
       const acc = isW ? g.accW : g.accB;
@@ -163,7 +165,7 @@ export function StatsView() {
           <table className="exp-table">
             <tbody>
               {st.events.map(([k, a]) => (
-                <tr key={k} onClick={() => drill({ q: k })}><td className="ellip">{k}</td><td className="num">{a.last.slice(0, 4)}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td></tr>
+                <tr key={k} onClick={() => drill({ q: a.name })}><td className="ellip">{a.name}</td><td className="num">{a.last.slice(0, 4)}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td></tr>
               ))}
             </tbody>
           </table>

@@ -26,6 +26,37 @@ export function detectOnline(site: string, event: string, source: string): boole
   return ONLINE_SOURCES.includes(source) || ONLINE_URL.test(site) || ONLINE_EVENT.test(event.trim());
 }
 
+/**
+ * Grouping key for an event name: tournaments are the same one when their names differ only in
+ * spelling noise (surrounding or repeated whitespace, a non-breaking space, upper/lower case).
+ * Views group on this key and display the name of the first game they saw.
+ */
+export const eventKey = (event: string) => event.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
+
+const TITLE = /^(?:gm|im|fm|cm|wgm|wim|wfm|wcm|nm)\.?\s+/;
+/**
+ * Player name reduced to what the spelling cannot change: NFKC, single spaces, no space around the comma
+ * of "Last, First", no leading title, lower case. For comparing names only – never shown.
+ */
+export const nameKey = (name: string) =>
+  name.normalize('NFKC').replace(/\s+/g, ' ').replace(/\s*,\s*/g, ',').trim().toLowerCase().replace(TITLE, '');
+
+/**
+ * The keys an import recognises an already stored game by: its exact `hash` and a normalised key that
+ * additionally ignores spelling noise in the player names and the round (the main line already tells two
+ * games of a round apart). Games that share any key are taken to be the same game.
+ *
+ * `hash` stays the record's identity (`uid`) and must not change – existing data and the sync are keyed on
+ * it; the normalised key only widens what counts as a duplicate while importing.
+ *
+ * A game whose `moves` are empty – one starting from a FEN, or one without a single move – has no normalised
+ * key: there is nothing left that would tell two of them apart. Those are matched by `hash` alone, as before.
+ */
+export function dupKeys(g: Pick<GameMeta, 'hash' | 'white' | 'black' | 'date' | 'result' | 'moves'>): string[] {
+  if (!g.moves) return [g.hash];
+  return [g.hash, 'd' + hashStr([nameKey(g.white), nameKey(g.black), g.date, g.result, g.moves].join('|'))];
+}
+
 /** Online or over the board; an explicit choice on the record wins over the heuristic. */
 export const isOnline = (g: Pick<GameMeta, 'online' | 'site' | 'event' | 'source'>) => g.online ?? detectOnline(g.site, g.event, g.source);
 
@@ -85,7 +116,7 @@ export function metaFromPgn(pgn: string, source: string): GameMeta {
     whiteElo: parseInt(h.WhiteElo, 10) || 0,
     blackElo: parseInt(h.BlackElo, 10) || 0,
     result, date, year,
-    event: h.Event && h.Event !== '?' ? h.Event : '',
+    event: h.Event && h.Event.trim() !== '?' ? h.Event.trim() : '',
     site: h.Site && h.Site !== '?' ? h.Site : '',
     round: h.Round && h.Round !== '?' ? h.Round : '',
     eco: (h.ECO && h.ECO !== '?' ? h.ECO : op?.eco) || '',
