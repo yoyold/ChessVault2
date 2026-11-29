@@ -131,6 +131,11 @@ export function SettingsView() {
           Freie Software (GPL-3.0). Gebaut mit Stockfish (GPL-3.0), Chessground (GPL-3.0), chess.js (BSD-2), Dexie (Apache-2.0), React (MIT), Vite (MIT).
           Eröffnungsnamen: lichess-org/chess-openings (CC0). Alle Analysen laufen lokal in deinem Browser.
         </p>
+        <p className="muted small">
+          <a href="THIRD-PARTY-NOTICES.txt" target="_blank" rel="noopener">Lizenzhinweise</a>
+          {' · '}
+          <a href="https://github.com/yoyold/ChessVault2" target="_blank" rel="noopener noreferrer">Quellcode</a>
+        </p>
       </div>
     </div>
   );
