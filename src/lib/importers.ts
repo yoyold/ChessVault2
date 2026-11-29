@@ -1,5 +1,5 @@
 import { addGames, db, GameMeta, updateGame } from './db';
-import { metaFromPgn } from './meta';
+import { dupKeys, metaFromPgn } from './meta';
 import { parseGame, serializeGame, splitPgn } from './pgn';
 import { addMove, Node } from './tree';
 
@@ -9,19 +9,25 @@ export async function importPgnText(text: string, source: string, onProgress?: (
   const parts = splitPgn(text);
   const known = new Set<string>();
   const idOf = new Map<string, number>();
-  await db.games.each(g => { if (!g.deleted) { known.add(g.hash); idOf.set(g.hash, g.id!); } });
+  await db.games.each(g => {
+    if (g.deleted || g.rep || g.note) return; // tombstones may be imported again; reps and notes are not games
+    for (const key of dupKeys(g)) { known.add(key); idOf.set(key, g.id!); }
+  });
   const res: ImportResult = { added: 0, duplicates: 0, failed: 0, online: 0, merged: 0 };
   let batch: { meta: GameMeta; pgn: string }[] = [];
   for (let i = 0; i < parts.length; i++) {
     try {
       const meta = metaFromPgn(parts[i], source);
       if (tags.length) meta.tags = [...tags];
+      const keys = dupKeys(meta);
+      const hit = keys.find(key => known.has(key)); // the stored game this one repeats, if any
       if (!meta.plies && meta.white === '?' && meta.black === '?') res.failed++;
-      else if (known.has(meta.hash)) {
-        if (merge && idOf.has(meta.hash) && await mergeInto(idOf.get(meta.hash)!, parts[i])) res.merged++;
+      else if (hit) {
+        const id = idOf.get(hit); // missing while the match is still in `batch` – nothing to merge into yet
+        if (merge && id !== undefined && await mergeInto(id, parts[i])) res.merged++;
         else res.duplicates++;
       }
-      else { known.add(meta.hash); batch.push({ meta, pgn: parts[i] }); res.added++; if (meta.online) res.online++; }
+      else { for (const key of keys) known.add(key); batch.push({ meta, pgn: parts[i] }); res.added++; if (meta.online) res.online++; }
     } catch { res.failed++; }
     if (batch.length >= 500 || i === parts.length - 1) {
       await addGames(batch);
