@@ -10,6 +10,7 @@ interface Tournament {
   key: string; name: string; site: string; first: string; last: string;
   rows: Row[]; played: number; points: number; w: number; d: number; l: number;
   avgOpp: number | null; myElo: number | null; perf: number | null; rated: number;
+  delta: number | null; deltaN: number;
 }
 
 const GAP_DAYS = 240; // a pause this long always starts a new edition
@@ -28,6 +29,12 @@ function performance(points: number, games: number, avgOpp: number): number {
   const p = Math.min(0.99, Math.max(0.01, points / games));
   return Math.round(avgOpp + Math.max(-800, Math.min(800, -400 * Math.log10(1 / p - 1))));
 }
+
+/** Development coefficient for the rating change. Clubs mostly play under K = 20. */
+const K = 20;
+/** Expected score of a player rated `my` against `opp`, with FIDE's 400-point rule. */
+const expected = (my: number, opp: number) => 1 / (1 + 10 ** (Math.max(-400, Math.min(400, opp - my)) / 400));
+const plausible = (e: number) => e > 0 && e < 4000;
 
 function build(games: GameMeta[], names: string[]): Tournament[] {
   const byName = new Map<string, Row[]>();
@@ -67,20 +74,28 @@ function build(games: GameMeta[], names: string[]): Tournament[] {
     const rnd = (r: Row) => parseFloat(r.g.round) || 999;
     rows.sort((a, b) => rnd(a) - rnd(b) || dateKey(a.g.date).localeCompare(dateKey(b.g.date)) || (a.g.id ?? 0) - (b.g.id ?? 0));
     const done = rows.filter(r => r.pts !== null);
-    const rated = done.filter(r => r.oppElo > 0 && r.oppElo < 4000);
+    const rated = done.filter(r => plausible(r.oppElo));
     const avgOpp = rated.length ? rated.reduce((s, r) => s + r.oppElo, 0) / rated.length : null;
     // median, and only plausible values: one mistyped rating must not distort the comparison
-    const elos = rows.map(r => r.myElo).filter(e => e > 0 && e < 4000).sort((a, b) => a - b);
+    const elos = rows.map(r => r.myElo).filter(plausible).sort((a, b) => a - b);
+    const myElo = elos.length ? elos[Math.floor((elos.length - 1) / 2)] : null;
     const dates = rows.map(r => r.g.date).filter(d => !d.startsWith('?')).sort((a, b) => dateKey(a).localeCompare(dateKey(b)));
+    // Rating change: K × Σ(result − expected score), game by game. Where a game carries no rating of my own,
+    // the tournament's median stands in; games without an opponent rating cannot be counted at all.
+    const scored = rated.filter(r => plausible(r.myElo) || myElo != null);
+    const delta = scored.length
+      ? Math.round(K * scored.reduce((s, r) => s + r.pts! - expected(plausible(r.myElo) ? r.myElo : myElo!, r.oppElo), 0))
+      : null;
     out.push({
       key, name: rows[0].g.event.trim(), site: rows.find(r => r.g.site && !/lichess\.org|chess\.com/i.test(r.g.site))?.g.site ?? '',
       first: dates[0] ?? '', last: dates[dates.length - 1] ?? '',
       rows, played: done.length, points: done.reduce((s, r) => s + r.pts!, 0),
       w: done.filter(r => r.pts === 1).length, d: done.filter(r => r.pts === 0.5).length, l: done.filter(r => r.pts === 0).length,
       avgOpp: avgOpp ? Math.round(avgOpp) : null,
-      myElo: elos.length ? elos[Math.floor((elos.length - 1) / 2)] : null,
+      myElo,
       perf: avgOpp && rated.length ? performance(rated.reduce((s, r) => s + r.pts!, 0), rated.length, avgOpp) : null,
       rated: rated.length,
+      delta, deltaN: scored.length,
     });
   }
   return out.sort((a, b) => dateKey(b.last || '0').localeCompare(dateKey(a.last || '0')));
@@ -135,11 +150,12 @@ export function TournamentsView() {
               <span />
               <span>Turnier</span><span>Zeitraum</span><span className="num">Partien</span><span className="num">Punkte</span>
               <span className="num">+ = −</span><span className="num" title="Durchschnittliche Elo der Gegner">⌀ Gegner</span>
-              <span className="num" title="Turnierleistung (Performance)">Leistung</span><span className="num" title="Leistung minus eigene Elo">± Elo</span>
+              <span className="num" title="Turnierleistung (Performance)">Leistung</span>
+              <span className="num" title={`Geschätzte Elo-Veränderung: ${K} × Summe aus (Ergebnis − Erwartungswert). Nur Partien, in denen beide Elo-Zahlen bekannt sind.`}>± Elo</span>
             </div>
             {list.map(t => {
               const isOpen = open.has(t.key);
-              const diff = t.perf != null && t.myElo ? t.perf - t.myElo : null;
+              const d = t.delta;
               return (
                 <div key={t.key} className={'tour' + (isOpen ? ' open' : '')}>
                   <div className="tour-row tour-main" onClick={() => toggle(t.key)}>
@@ -151,7 +167,10 @@ export function TournamentsView() {
                     <span className="num muted">{t.w} {t.d} {t.l}</span>
                     <span className="num">{t.avgOpp ?? '–'}</span>
                     <span className="num strong" title={t.perf != null && t.rated < t.played ? `aus ${t.rated} Partien mit Gegner-Elo` : undefined}>{t.perf ?? '–'}</span>
-                    <span className={'num ' + (diff == null ? 'muted' : diff >= 0 ? 'pos' : 'neg')}>{diff == null ? '–' : (diff >= 0 ? '+' : '−') + Math.abs(diff)}</span>
+                    <span
+                      className={'num ' + (d == null || d === 0 ? 'muted' : d > 0 ? 'pos' : 'neg')}
+                      title={d == null ? 'Keine Partie mit Elo auf beiden Seiten' : `Elo-Veränderung (K = ${K}) aus ${t.deltaN} ${t.deltaN === 1 ? 'Partie' : 'Partien'}${t.deltaN < t.played ? ` von ${t.played}` : ''}`}
+                    >{d == null ? '–' : (d > 0 ? '+' : d < 0 ? '−' : '±') + Math.abs(d)}</span>
                   </div>
                   {isOpen && (
                     <div className="tour-games">
