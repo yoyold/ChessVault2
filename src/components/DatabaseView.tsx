@@ -30,7 +30,9 @@ const COLS: { key: SortKey | null; label: string; cls?: string }[] = [
 
 export function DatabaseView() {
   const { games, allGames, pool, filter, loaded, settings } = useStore();
-  const ROW = Math.round(36 * (window.innerWidth <= 900 ? Math.min(settings.scale, 1.1) : settings.scale));
+  // Phones get taller rows: the checkbox and the star in them have to be hit with a finger.
+  const phone = window.innerWidth <= 900;
+  const ROW = Math.round((phone ? 44 : 36) * (phone ? Math.min(settings.scale, 1.1) : settings.scale));
   const names = useMemo(() => myNames(), [settings.me]);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'date', dir: -1 });
   const [showFilter, setShowFilter] = useState(false);

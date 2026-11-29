@@ -12,6 +12,7 @@ const ICONS: Record<string, string> = {
   home: 'M3 9.5L10 4l7 5.5V17h-4.5v-4.5h-5V17H3z',
   target: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM13 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM10 10h.01',
   search: 'M13 8.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM12 12l5 5',
+  more: 'M4 6h12M4 10h12M4 14h12',
 };
 export function Icon({ name }: { name: string }) {
   return (
@@ -100,4 +101,17 @@ export function WdlBar({ w, d, b }: { w: number; d: number; b: number }) {
       <div className="wdl-b" style={{ width: pc(b) }}>{lab(b)}</div>
     </div>
   );
+}
+
+/** Re-renders on viewport changes so a component can lay itself out differently on phones. */
+export function useMedia(query: string) {
+  const [match, setMatch] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const h = () => setMatch(mq.matches);
+    h();
+    mq.addEventListener('change', h);
+    return () => mq.removeEventListener('change', h);
+  }, [query]);
+  return match;
 }
