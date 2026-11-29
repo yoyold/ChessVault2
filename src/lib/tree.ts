@@ -18,6 +18,8 @@ export interface Node {
   shapes?: Shape[]; // coloured arrows and squares
   clk?: number; // remaining clock after the move in seconds ([%clk])
   emt?: number; // time spent on the move in seconds ([%emt])
+  ev?: number; // engine score after the move in pawns, White's point of view ([%eval])
+  evMate?: number; // mate distance instead of a score ([%eval #3]), negative when Black mates
 }
 
 export interface Shape { orig: string; dest?: string; brush: string }
