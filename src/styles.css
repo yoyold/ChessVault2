@@ -322,12 +322,14 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
      nothing can show through beside it; the board inside goes right up to the screen edges. */
   .board-col {
     position: sticky; top: 0; z-index: 20; flex: none; width: 100%; min-width: 0; align-items: center;
-    background: var(--ground); padding: calc(6 * var(--u)) 0 calc(8 * var(--u));
+    background: var(--ground); padding: calc(4 * var(--u)) 0 calc(4 * var(--u)); gap: calc(3 * var(--u));
     box-shadow: 0 calc(10 * var(--u)) calc(14 * var(--u)) calc(-10 * var(--u)) var(--ground);
   }
   /* Full width where the screen is tall enough, otherwise capped so the panel underneath keeps
-     usable room: the subtracted part is what the player rows, the button row and the gaps need. */
-  .board-col > * { width: min(100%, calc(62dvh - calc(92 * var(--u)))); }
+     usable room: the subtracted part is what the player rows, the button row and the gaps need.
+     svh, not dvh: .main is the scroller, so the document never scrolls and a phone browser keeps
+     its address bar up for good – the small viewport is what we actually get, all the time. */
+  .board-col > * { width: min(100%, calc(78svh - calc(140 * var(--u)))); }
   /* Only the text rows keep an inset – the board itself does not. */
   .player-bar, .nav-row { padding-left: calc(10 * var(--u)); padding-right: calc(10 * var(--u)); }
   .player-bar { min-height: calc(22 * var(--u)); }
