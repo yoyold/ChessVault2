@@ -4,6 +4,7 @@ import { emptyFilter, loadGames, myNames, mySide, openGame, openNewGame, Pool, s
 import { PoolSwitch } from './PoolSwitch';
 import { buildPredicate, countActive, download, nGames, resultLabel } from '../lib/filter';
 import { Field, Icon, Modal, useMedia } from './ui';
+import { useBackClose } from '../lib/route';
 import { findPosition, indexState } from '../lib/posindex';
 import { ImportDialog } from './ImportDialog';
 
@@ -44,6 +45,8 @@ export function DatabaseView() {
   const [tagOpen, setTagOpen] = useState(false);
   const [sheet, setSheet] = useState<null | 'sort' | 'menu' | 'add'>(null);
   const box = useRef<HTMLDivElement>(null);
+  // On a phone the filter panel covers the list, so the back gesture should fold it away again.
+  useBackClose(phone && showFilter, () => setShowFilter(false));
 
   const rows = useMemo(() => {
     const pred = buildPredicate(filter, filter.fen.trim() ? new Set(findPosition(filter.fen.trim()).map(h => h.id)) : undefined);
@@ -299,6 +302,8 @@ function PhoneList(p: PhoneProps) {
   const { filter } = useStore();
   const { rows, sel, sheet, setSheet, actions: a } = p;
   const selecting = sel.size > 0;
+  useBackClose(!!sheet, () => setSheet(null));
+  useBackClose(selecting, () => p.setSel(new Set()));
   const press = useRef<{ t?: any; x: number; y: number; fired: boolean }>({ x: 0, y: 0, fired: false });
   const cancelPress = () => clearTimeout(press.current.t);
   const pressProps = (g: GameMeta) => ({

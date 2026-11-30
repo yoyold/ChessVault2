@@ -33,6 +33,14 @@ Existing users have data under these names; changing them would orphan it:
 - The inbox (`inbox/` on the data repo's default branch) merges annotations into an already stored game.
 - Changes to a stored game autosave (debounced in `bump()`, flushed when leaving); a new, never-saved game does not.
 
+## Routing
+
+- The open view and the game on the analysis board live in the URL hash (`src/lib/route.ts`, e.g. `#/db`, `#/game/42`).
+  The build uses `base: './'` and has to keep working under any sub-path on hosts that serve no rewrites, so there are
+  no path-based routes. `src/lib/store.ts` owns both directions (`syncRoute` / `applyRoute`).
+- Overlays – dialogs, phone sheets, the selection mode – are closed by the back gesture through `useBackClose`,
+  which stands one spare history entry in for them. Add it to a new overlay instead of handling `popstate` by hand.
+
 ## Layout and checks
 
 - `src/lib/` – logic (PGN, game tree, engine, report, training, sync, store); `src/components/` – views.

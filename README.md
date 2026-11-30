@@ -24,6 +24,9 @@ The user interface is in German.
 - **Statistics**: score by colour, opening (with accuracy), opponent strength, year, tournament, opponent and time control; rating history; errors per game; period filter; several own player names.
 - **Device sync** through a private GitHub repository and a **full backup** as a file.
 - Dark and light theme, adjustable display size, desktop and mobile.
+- **Deep links and the back button**: every view has its own address (`#/db`, `#/game/42`), so a reload keeps the place and a
+  game can be bookmarked. Back – the browser's button or a phone's back gesture – steps through the views and first closes an
+  open dialog, sheet or selection instead of leaving the app.
 
 ## Run locally
 

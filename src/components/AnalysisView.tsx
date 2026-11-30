@@ -8,6 +8,7 @@ import { EvalGraph } from './EvalGraph';
 import { Explorer } from './Explorer';
 import { MasterExplorer } from './MasterExplorer';
 import { DateInput, Field, Modal, useMedia, useWheelNav } from './ui';
+import { useBackClose } from '../lib/route';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
@@ -63,6 +64,7 @@ export function AnalysisView() {
   // phone only: the actions sheet behind ☰ and the folded annotation tools
   const [sheet, setSheet] = useState(false);
   const [annotOpen, setAnnotOpen] = useState(false);
+  useBackClose(sheet, () => setSheet(false));
   // The board column sticks to the top on a phone; its height tells the notation how far to keep the
   // current move clear of it when scrolling it into view.
   const boardCol = useRef<HTMLDivElement>(null);
@@ -95,6 +97,8 @@ export function AnalysisView() {
   }, [!!peek]);
   const [promo, setPromo] = useState<{ from: string; to: string } | null>(null);
   const [menu, setMenu] = useState<{ node: Node; x: number; y: number } | null>(null);
+  useBackClose(!!promo, () => setPromo(null));
+  useBackClose(!!menu, () => setMenu(null));
   const [editHeaders, setEditHeaders] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);

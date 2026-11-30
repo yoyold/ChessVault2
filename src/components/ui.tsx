@@ -1,5 +1,6 @@
 import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
 import { normalizeDate } from '../lib/meta';
+import { useBackClose } from '../lib/route';
 
 const ICONS: Record<string, string> = {
   db: 'M4 5c0-1.1 2.7-2 6-2s6 .9 6 2v10c0 1.1-2.7 2-6 2s-6-.9-6-2V5zM4 5c0 1.1 2.7 2 6 2s6-.9 6-2M4 10c0 1.1 2.7 2 6 2s6-.9 6-2',
@@ -24,6 +25,7 @@ export function Icon({ name }: { name: string }) {
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useBackClose(true, onClose); // the dialog is only mounted while it is open
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', h);

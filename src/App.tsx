@@ -10,6 +10,7 @@ import { NotesView } from './components/NotesView';
 import { TournamentsView } from './components/TournamentsView';
 import { Icon, useMedia } from './components/ui';
 import { runSync, setView, stopBackground, useStore, View } from './lib/store';
+import { useBackClose } from './lib/route';
 
 type NavEntry = { id: View; icon: string; label: string };
 
@@ -32,6 +33,7 @@ export function App() {
   const { view, toast, sync, games, bg } = useStore();
   const phone = useMedia('(max-width: 900px)');
   const [sheet, setSheet] = useState(false);
+  useBackClose(sheet, () => setSheet(false));
 
   const count = (id: View) => (id === 'db' && games.length > 0 ? games.length.toLocaleString('de') : null);
   const navButton = (n: NavEntry) => (

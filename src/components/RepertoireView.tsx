@@ -6,6 +6,7 @@ import { Board } from './Board';
 import { MoveList } from './MoveList';
 import { patchGames } from '../lib/db';
 import { loadGames, openGame, setView, toast, useStore } from '../lib/store';
+import { useBackClose } from '../lib/route';
 import {
   addLines, countMoves, ensureRep, gaps, loadRep, OpeningCard, openingCards, prefixStats, removeLine, Side, sideName, suggestions,
 } from '../lib/repertoire';
@@ -60,6 +61,9 @@ export function RepertoireView() {
   const gapList = useMemo(() => (game ? gaps(game.root, stats, side, min) : []), [game, stats, side, min]);
   const count = useMemo(() => (game ? countMoves(game.root, side) : { own: 0, lines: 0 }), [game, side]);
 
+  // The trainer takes over the whole view, so going back ends it instead of leaving the repertoire.
+  useBackClose(!!session, () => setSession(null));
+  useBackClose(!!menu, () => setMenu(null));
   if (session && meta) return <OpeningSession repId={meta.id!} cards={session} onDone={async () => { await loadGames(); setSession(null); }} />;
 
   const add = async (lines: string[][]) => {

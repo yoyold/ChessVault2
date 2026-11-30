@@ -1,0 +1,99 @@
+import { useEffect, useRef } from 'react';
+import type { View } from './store';
+
+/**
+ * The address bar as part of the state: which view is open, and which game the analysis board holds.
+ * Everything sits in the hash (`#/db`, `#/game/42`) because the app is built with `base: './'` and
+ * runs under any sub-path on hosts that serve no rewrites (GitHub Pages); a path would 404 on reload.
+ */
+export interface Route {
+  view: View;
+  gameId?: number;
+}
+
+const VIEWS: View[] = ['home', 'db', 'analysis', 'repertoire', 'training', 'notes', 'tournaments', 'stats', 'settings'];
+
+/** `#/db`, `#/game/42` → route; an empty or unknown hash → null. */
+export function parseRoute(hash: string): Route | null {
+  const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
+  if (!parts.length) return null;
+  if (parts[0] === 'game') {
+    const id = parseInt(parts[1] ?? '', 10);
+    return Number.isInteger(id) && id > 0 ? { view: 'analysis', gameId: id } : null;
+  }
+  const view = VIEWS.find(v => v === parts[0]);
+  return view ? { view } : null;
+}
+
+export const routeHash = (r: Route) => (r.gameId != null ? `#/game/${r.gameId}` : `#/${r.view}`);
+
+/** Writes the route into the address bar. The same address is never stacked twice. */
+export function writeRoute(r: Route, replace = false) {
+  const hash = routeHash(r);
+  const entry = { route: hash };
+  const url = location.pathname + location.search + hash;
+  if (replace || location.hash === hash) history.replaceState(entry, '', url);
+  else history.pushState(entry, '', url);
+}
+
+export function onRoute(cb: (r: Route | null) => void) {
+  window.addEventListener('popstate', () => cb(parseRoute(location.hash)));
+}
+
+// ---------- Back closes an overlay ----------
+// One spare history entry stands in for every open overlay: going back pops that entry, which closes
+// the topmost overlay instead of leaving the view – the behaviour a phone's back gesture is expected
+// to have. The entry is added and taken away in a microtask, so an overlay that opens in the same
+// render in which another one closes (a dialog out of a sheet) keeps it instead of flickering.
+const overlays: { close: () => void }[] = [];
+let guard = false; // our entry is on the stack
+let dropping = false; // we are taking it off ourselves; the popstate it causes is not the user's
+let pending = false;
+let wired = false;
+
+function syncGuard() {
+  if (pending) return;
+  pending = true;
+  queueMicrotask(() => {
+    pending = false;
+    if (overlays.length && !guard) {
+      history.pushState({ ...history.state, overlay: true }, '');
+      guard = true;
+    } else if (!overlays.length && guard) {
+      guard = false;
+      // Only when our entry is still the current one. Something navigated on top of it (a view
+      // picked from an open sheet) leaves it buried, where it holds exactly the address going back
+      // should lead to anyway – taking it off there would undo that navigation.
+      if (history.state?.overlay) { dropping = true; history.back(); }
+    }
+  });
+}
+
+function onOverlayPop() {
+  if (dropping) { dropping = false; return; }
+  if (!guard) return; // a real route change – the store's handler deals with it
+  guard = false;
+  overlays[overlays.length - 1]?.close();
+  syncGuard(); // a nested overlay is still open and gets an entry of its own
+}
+
+/**
+ * While `open`, the back gesture (or the browser's back button) closes this overlay rather than
+ * leaving the view. Closing it from inside the app takes the extra entry off again.
+ */
+export function useBackClose(open: boolean, close: () => void) {
+  const fn = useRef(close);
+  fn.current = close;
+  useEffect(() => {
+    if (!open) return;
+    if (!wired) { wired = true; window.addEventListener('popstate', onOverlayPop); }
+    const entry = { close: () => fn.current() };
+    overlays.push(entry);
+    syncGuard();
+    return () => {
+      const i = overlays.indexOf(entry);
+      if (i >= 0) overlays.splice(i, 1);
+      syncGuard();
+    };
+  }, [open]);
+}

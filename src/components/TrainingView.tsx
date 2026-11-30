@@ -8,6 +8,7 @@ import { engine, formatScore, Job, winPct } from '../lib/engine';
 import type { Report } from '../lib/report';
 import { buildCards, buildQueue, Card, Grade, NEW_PER_DAY, review } from '../lib/training';
 import { loadGames, mySide, openGame, setView, startBackground, useStore } from '../lib/store';
+import { useBackClose } from '../lib/route';
 import { OpeningSession, useRepertoire } from './RepertoireView';
 import type { OpeningCard } from '../lib/repertoire';
 import { PoolSwitch } from './PoolSwitch';
@@ -40,6 +41,9 @@ export function TrainingView() {
 
   const repW = useRepertoire('w'), repB = useRepertoire('b');
   const [opening, setOpening] = useState<{ id: number; cards: OpeningCard[] } | null>(null);
+  // A running session takes over the whole view, so going back ends it instead of leaving training.
+  useBackClose(!!opening, () => setOpening(null));
+  useBackClose(!!session, () => setSession(null));
   if (opening) return <OpeningSession repId={opening.id} cards={opening.cards} onDone={async () => { await loadGames(); setOpening(null); }} />;
   if (session) return <Session cards={session} onDone={() => setSession(null)} />;
   const openingDeck = (label: string, r: ReturnType<typeof useRepertoire>) => (
