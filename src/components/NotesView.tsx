@@ -1,19 +1,35 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chessground } from 'chessground';
+import type { Api } from 'chessground/api';
+import type { Key } from 'chessground/types';
 import { deleteNote, noteFor, parseTags, saveNote } from '../lib/notes';
 import { findPosition, indexState } from '../lib/posindex';
 import { openGame, openNewGame, useStore } from '../lib/store';
 import { nGames } from '../lib/filter';
 
+export interface MiniBoardProps {
+  fen: string;
+  /** Defaults to the side to move, so a diagram shows the position from that side. */
+  orientation?: 'white' | 'black';
+  lastMove?: [Key, Key];
+}
+
 /** Small, non-interactive diagram of a position. */
-export function MiniBoard({ fen }: { fen: string }) {
+export function MiniBoard({ fen, orientation, lastMove }: MiniBoardProps) {
   const el = useRef<HTMLDivElement>(null);
+  const api = useRef<Api | null>(null);
+  // The board is kept and only re-set, so hovering a whole engine line reuses one instance.
+  const conf = () => ({ fen, lastMove, orientation: orientation ?? (fen.split(' ')[1] === 'b' ? 'black' : 'white') as 'white' | 'black' });
+  const latest = useRef(conf);
+  latest.current = conf;
   useEffect(() => {
-    const cg = Chessground(el.current!, { fen, viewOnly: true, coordinates: false, orientation: fen.split(' ')[1] === 'b' ? 'black' : 'white' });
+    const cg = Chessground(el.current!, { viewOnly: true, coordinates: false, animation: { enabled: false }, ...latest.current() });
+    api.current = cg;
     const ro = new ResizeObserver(() => cg.redrawAll());
     ro.observe(el.current!);
-    return () => { ro.disconnect(); cg.destroy(); };
-  }, [fen]);
+    return () => { ro.disconnect(); api.current = null; cg.destroy(); };
+  }, []);
+  useEffect(() => { api.current?.set(conf()); }, [fen, orientation, lastMove?.[0], lastMove?.[1]]);
   return <div className="mini-board"><div ref={el} className="cg-host" /></div>;
 }
 

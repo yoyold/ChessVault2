@@ -190,6 +190,16 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .pv:hover .pv-moves { color: var(--text); }
 .pv-score { flex: none; min-width: calc(48 * var(--u)); font: 600 calc(12.5 * var(--u)) var(--mono); color: var(--accent); }
 .pv-moves { color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(14 * var(--u)); }
+.pv-move { border-radius: calc(3 * var(--u)); padding: 0 calc(2 * var(--u)); margin: 0 calc(-2 * var(--u)); }
+.pv-move.on { background: var(--accent-wash); color: var(--text); box-shadow: inset 0 0 0 1px var(--accent); }
+/* Preview of the position an engine move leads to; it must not take the pointer off the move. */
+.pv-peek {
+  position: fixed; z-index: 35; width: calc(192 * var(--u)); transform: translateX(-50%); pointer-events: none;
+  background: var(--surface); border: 1px solid var(--line-strong); border-radius: calc(6 * var(--u));
+  box-shadow: var(--shadow); padding: calc(6 * var(--u));
+}
+.pv-peek-cap { display: flex; justify-content: space-between; gap: calc(8 * var(--u)); padding-top: calc(5 * var(--u)); font-size: calc(12.5 * var(--u)); font-family: var(--mono); }
+.pv-peek-cap span { color: var(--accent); }
 
 .tabs-card { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .tabs { display: flex; border-bottom: 1px solid var(--line); flex: none; padding: 0 calc(6 * var(--u)); overflow-x: auto; scrollbar-width: none; }
