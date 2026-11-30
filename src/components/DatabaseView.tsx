@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { db, deleteGames, GameMeta, patchGames } from '../lib/db';
 import { emptyFilter, loadGames, myNames, mySide, openGame, openNewGame, Pool, setFilter, startBackground, toast, useStore } from '../lib/store';
 import { PoolSwitch } from './PoolSwitch';
 import { buildPredicate, countActive, download, nGames, resultLabel } from '../lib/filter';
-import { Field, Icon, Modal } from './ui';
+import { Field, Icon, Modal, useMedia } from './ui';
 import { findPosition, indexState } from '../lib/posindex';
 import { ImportDialog } from './ImportDialog';
 
@@ -30,9 +30,10 @@ const COLS: { key: SortKey | null; label: string; cls?: string }[] = [
 
 export function DatabaseView() {
   const { games, allGames, pool, filter, loaded, settings } = useStore();
-  // Phones get taller rows: the checkbox and the star in them have to be hit with a finger.
-  const phone = window.innerWidth <= 900;
-  const ROW = Math.round((phone ? 44 : 36) * (phone ? Math.min(settings.scale, 1.1) : settings.scale));
+  // On a phone every game is a three-line card instead of a table row. The list only draws the rows in
+  // view and places them by index, so a card has a fixed height too.
+  const phone = useMedia('(max-width: 900px)');
+  const ROW = Math.round((phone ? 72 : 36) * (phone ? Math.min(settings.scale, 1.1) : settings.scale));
   const names = useMemo(() => myNames(), [settings.me]);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: 'date', dir: -1 });
   const [showFilter, setShowFilter] = useState(false);
@@ -41,6 +42,7 @@ export function DatabaseView() {
   const [scroll, setScroll] = useState(0);
   const [height, setHeight] = useState(600);
   const [tagOpen, setTagOpen] = useState(false);
+  const [sheet, setSheet] = useState<null | 'sort' | 'menu' | 'add'>(null);
   const box = useRef<HTMLDivElement>(null);
 
   const rows = useMemo(() => {
@@ -63,7 +65,7 @@ export function DatabaseView() {
     const ro = new ResizeObserver(() => setHeight(el.clientHeight));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [loaded, games.length === 0]);
+  }, [loaded, games.length === 0, phone]);
   useEffect(() => { if (box.current) box.current.scrollTop = 0; setScroll(0); }, [filter, sort, pool]);
   useEffect(() => setSel(new Set()), [pool]);
 
@@ -126,6 +128,54 @@ export function DatabaseView() {
     </div>
   );
 
+  const filterPanel = (
+    <div className="filter-panel card">
+      <Field label="Weiß">{F('white', 'Name')}</Field>
+      <Field label="Schwarz">{F('black', 'Name')}</Field>
+      <label className="check"><input type="checkbox" checked={filter.ignoreColors} onChange={e => setFilter({ ignoreColors: e.target.checked })} /> Farben ignorieren</label>
+      <Field label="Ergebnis">
+        <div className="seg">
+          {([['w', '1–0'], ['d', '½–½'], ['b', '0–1']] as const).map(([k, l]) => (
+            <button key={k} className={filter.res[k] ? 'on' : ''} onClick={() => setFilter({ res: { ...filter.res, [k]: !filter.res[k] } })}>{l}</button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Jahr"><div className="range">{F('yearFrom', 'von')}–{F('yearTo', 'bis')}</div></Field>
+      <Field label="Elo"><div className="range">{F('eloMin', 'min')}–{F('eloMax', 'max')}</div></Field>
+      <Field label="ECO"><div className="range">{F('ecoFrom', 'B20')}–{F('ecoTo', 'B99')}</div></Field>
+      <Field label="Zugzahl"><div className="range">{F('movesMin', 'min')}–{F('movesMax', 'max')}</div></Field>
+      <Field label="Eröffnungsname">{F('opening', 'z. B. Sizilianisch / Sicilian')}</Field>
+      <Field label="Zugfolge (Anfang)">{F('moves', '1. e4 c5 2. Nf3')}</Field>
+      <Field label="Stellung (FEN, auch mit Zugumstellung)">{F('fen', 'FEN einfügen')}</Field>
+      <Field label="Bedenkzeit">
+        <select value={filter.tc} onChange={e => setFilter({ tc: e.target.value })}>
+          <option value="">alle</option>{['Bullet', 'Blitz', 'Rapid', 'Klassisch', 'Fernschach'].map(t => <option key={t}>{t}</option>)}
+        </select>
+      </Field>
+      <Field label="Schlagwort">
+        <select value={filter.tag} onChange={e => setFilter({ tag: e.target.value })}>
+          <option value="">alle</option>{tags.map(t => <option key={t}>{t}</option>)}
+        </select>
+      </Field>
+      <label className="check"><input type="checkbox" checked={filter.favOnly} onChange={e => setFilter({ favOnly: e.target.checked })} /> nur Favoriten ★</label>
+      <label className="check"><input type="checkbox" checked={filter.analyzedOnly} onChange={e => setFilter({ analyzedOnly: e.target.checked })} /> nur mit Report</label>
+    </div>
+  );
+
+  if (phone) return (
+    <PhoneList
+      rows={rows} first={first} last={last} ROW={ROW} names={names} sel={sel} setSel={setSel} toggle={toggle} fav={fav}
+      box={box} onScroll={setScroll} sort={sort} setSort={setSort} filterPanel={showFilter ? filterPanel : null}
+      showFilter={showFilter} setShowFilter={setShowFilter} active={active} sheet={sheet} setSheet={setSheet}
+      actions={{ analyzeBatch, tag: () => setTagOpen(true), exportPgn, move, remove, importOpen: () => setImportOpen(true) }}
+      other={other} total={games.length} pool={pool} loaded={loaded}
+      dialogs={<>
+        {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
+        {tagOpen && <TagDialog ids={targets().map(g => g.id!)} onClose={() => setTagOpen(false)} />}
+      </>}
+    />
+  );
+
   return (
     <div className="view db-view">
       <div className="toolbar">
@@ -144,39 +194,7 @@ export function DatabaseView() {
         <button className="btn primary" onClick={() => setImportOpen(true)}>Importieren</button>
       </div>
 
-      {showFilter && (
-        <div className="filter-panel card">
-          <Field label="Weiß">{F('white', 'Name')}</Field>
-          <Field label="Schwarz">{F('black', 'Name')}</Field>
-          <label className="check"><input type="checkbox" checked={filter.ignoreColors} onChange={e => setFilter({ ignoreColors: e.target.checked })} /> Farben ignorieren</label>
-          <Field label="Ergebnis">
-            <div className="seg">
-              {([['w', '1–0'], ['d', '½–½'], ['b', '0–1']] as const).map(([k, l]) => (
-                <button key={k} className={filter.res[k] ? 'on' : ''} onClick={() => setFilter({ res: { ...filter.res, [k]: !filter.res[k] } })}>{l}</button>
-              ))}
-            </div>
-          </Field>
-          <Field label="Jahr"><div className="range">{F('yearFrom', 'von')}–{F('yearTo', 'bis')}</div></Field>
-          <Field label="Elo"><div className="range">{F('eloMin', 'min')}–{F('eloMax', 'max')}</div></Field>
-          <Field label="ECO"><div className="range">{F('ecoFrom', 'B20')}–{F('ecoTo', 'B99')}</div></Field>
-          <Field label="Zugzahl"><div className="range">{F('movesMin', 'min')}–{F('movesMax', 'max')}</div></Field>
-          <Field label="Eröffnungsname">{F('opening', 'z. B. Sizilianisch / Sicilian')}</Field>
-          <Field label="Zugfolge (Anfang)">{F('moves', '1. e4 c5 2. Nf3')}</Field>
-          <Field label="Stellung (FEN, auch mit Zugumstellung)">{F('fen', 'FEN einfügen')}</Field>
-          <Field label="Bedenkzeit">
-            <select value={filter.tc} onChange={e => setFilter({ tc: e.target.value })}>
-              <option value="">alle</option>{['Bullet', 'Blitz', 'Rapid', 'Klassisch', 'Fernschach'].map(t => <option key={t}>{t}</option>)}
-            </select>
-          </Field>
-          <Field label="Schlagwort">
-            <select value={filter.tag} onChange={e => setFilter({ tag: e.target.value })}>
-              <option value="">alle</option>{tags.map(t => <option key={t}>{t}</option>)}
-            </select>
-          </Field>
-          <label className="check"><input type="checkbox" checked={filter.favOnly} onChange={e => setFilter({ favOnly: e.target.checked })} /> nur Favoriten ★</label>
-          <label className="check"><input type="checkbox" checked={filter.analyzedOnly} onChange={e => setFilter({ analyzedOnly: e.target.checked })} /> nur mit Report</label>
-        </div>
-      )}
+      {showFilter && filterPanel}
 
       <div className="table card">
         <div className="trow thead">
@@ -247,5 +265,177 @@ function TagDialog({ ids, onClose }: { ids: number[]; onClose: () => void }) {
         <button className="btn primary" onClick={() => apply(true)}>Hinzufügen</button>
       </div>
     </Modal>
+  );
+}
+
+const SORTS: { key: SortKey; label: string; dir: 1 | -1 }[] = [
+  { key: 'date', label: 'Datum', dir: -1 }, { key: 'added', label: 'Zuletzt hinzugefügt', dir: -1 },
+  { key: 'eco', label: 'Eröffnung (ECO)', dir: 1 }, { key: 'event', label: 'Turnier', dir: 1 },
+  { key: 'result', label: 'Ergebnis', dir: -1 }, { key: 'plies', label: 'Zugzahl', dir: -1 }, { key: 'acc', label: 'Genauigkeit', dir: -1 },
+];
+
+/** "2025.10.12" → "12.10.2025", "2025.10.??" → "10.2025", "2025.??.??" → "2025". */
+function fmtDate(d: string) {
+  const [y, m, day] = d.split('.');
+  if (!y || y.includes('?')) return '';
+  if (!m || m.includes('?')) return y;
+  if (!day || day.includes('?')) return `${m}.${y}`;
+  return `${day}.${m}.${y}`;
+}
+
+interface PhoneProps {
+  rows: GameMeta[]; first: number; last: number; ROW: number; names: string[];
+  sel: Set<number>; setSel: (s: Set<number>) => void; toggle: (id: number) => void; fav: (g: GameMeta) => void;
+  box: React.RefObject<HTMLDivElement | null>; onScroll: (y: number) => void;
+  sort: { key: SortKey; dir: 1 | -1 }; setSort: (s: { key: SortKey; dir: 1 | -1 }) => void;
+  filterPanel: React.ReactNode; showFilter: boolean; setShowFilter: (b: boolean) => void; active: number;
+  sheet: null | 'sort' | 'menu' | 'add'; setSheet: (s: null | 'sort' | 'menu' | 'add') => void;
+  actions: { analyzeBatch: () => void; tag: () => void; exportPgn: () => void; move: () => void; remove: () => void; importOpen: () => void };
+  other: Pool; total: number; pool: Pool; loaded: boolean; dialogs: React.ReactNode;
+}
+
+/** The game list on a phone: cards instead of a table, and a selection mode entered by a long press. */
+function PhoneList(p: PhoneProps) {
+  const { filter } = useStore();
+  const { rows, sel, sheet, setSheet, actions: a } = p;
+  const selecting = sel.size > 0;
+  const press = useRef<{ t?: any; x: number; y: number; fired: boolean }>({ x: 0, y: 0, fired: false });
+  const cancelPress = () => clearTimeout(press.current.t);
+  const pressProps = (g: GameMeta) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      cancelPress();
+      press.current = { x: e.clientX, y: e.clientY, fired: false, t: setTimeout(() => {
+        press.current.fired = true;
+        navigator.vibrate?.(15);
+        p.toggle(g.id!);
+      }, 450) };
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (Math.abs(e.clientX - press.current.x) + Math.abs(e.clientY - press.current.y) > 10) cancelPress();
+    },
+    onPointerUp: cancelPress, onPointerCancel: cancelPress, onPointerLeave: cancelPress,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    onClick: () => {
+      if (press.current.fired) { press.current.fired = false; return; }
+      if (selecting) p.toggle(g.id!); else openGame(g.id!);
+    },
+  });
+  const sortLabel = SORTS.find(x => x.key === p.sort.key)?.label ?? 'Datum';
+  const pick = (key: SortKey, dir: 1 | -1) => { p.setSort(p.sort.key === key ? { key, dir: -p.sort.dir as 1 | -1 } : { key, dir }); setSheet(null); };
+  const closeOnButton = (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest('button')) setSheet(null); };
+  const sheetBox = (label: string, body: React.ReactNode) => (
+    <div className="sheet-back" onMouseDown={e => { if (e.target === e.currentTarget) setSheet(null); }}>
+      <div className="sheet" role="dialog" aria-label={label} onClick={closeOnButton}>
+        <div className="sheet-grip" />
+        <div className="sheet-title">{label}</div>
+        <div className="sheet-list">{body}</div>
+      </div>
+    </div>
+  );
+
+  const card = (g: GameMeta, i: number) => {
+    const side = mySide(g, p.names);
+    const opp = side === 'w' ? 'b' : side === 'b' ? 'w' : null;
+    const nm = (c: 'w' | 'b') => (c === 'w' ? g.white : g.black) || '?';
+    const elo = (c: 'w' | 'b') => (c === 'w' ? g.whiteElo : g.blackElo);
+    const acc = g.accW != null ? (side ? (side === 'w' ? g.accW : g.accB)?.toFixed(0) + ' %' : `${g.accW.toFixed(0)} / ${g.accB?.toFixed(0)}`) : '';
+    const meta = [fmtDate(g.date), g.event && g.event !== '?' ? g.event : '', g.plies ? `${Math.ceil(g.plies / 2)} Z.` : '', acc].filter(Boolean);
+    return (
+      <div key={g.id} className={'gcard' + (sel.has(g.id!) ? ' selected' : '') + (selecting ? ' selecting' : '')} style={{ top: (p.first + i) * p.ROW, height: p.ROW }} {...pressProps(g)}>
+        {selecting && <span className={'gcard-check' + (sel.has(g.id!) ? ' on' : '')} aria-hidden="true">{sel.has(g.id!) ? '✓' : ''}</span>}
+        <div className="gcard-body">
+          <div className="gcard-l1">
+            {opp ? (
+              <><span className={'dot ' + opp} title={opp === 'w' ? 'Gegner hat Weiß' : 'Gegner hat Schwarz'} />
+                <strong className="ellip">{nm(opp)}</strong>{elo(opp) ? <span className="muted num">{elo(opp)}</span> : null}</>
+            ) : (
+              <strong className="ellip">{nm('w')} – {nm('b')}</strong>
+            )}
+            <span className="grow" />
+            <span className={resClass(g, p.names)} title={resTitle(g, p.names)}>{resultLabel(g.result)}</span>
+          </div>
+          <div className="gcard-l2 ellip"><span className="eco">{g.eco}</span> {g.opening}</div>
+          <div className="gcard-l3">
+            <span className="ellip">{meta.join(' · ')}</span>
+            {g.tags.map(t => <span key={t} className="tag">{t}</span>)}
+            <span className="grow" />
+            {!selecting && (
+              <button className={'star' + (g.fav ? ' on' : '')} aria-label={g.fav ? 'Favorit entfernen' : 'Als Favorit markieren'}
+                onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); p.fav(g); }}>{g.fav ? '★' : '☆'}</button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="view db-view db-phone">
+      <div className="dbp-head">
+        <PoolSwitch />
+        <div className="search">
+          <Icon name="search" />
+          <input value={filter.q} placeholder="Suchen …" onChange={e => setFilter({ q: e.target.value })} />
+          {filter.q && <button className="icon-btn" aria-label="Suche leeren" onClick={() => setFilter({ q: '' })}>✕</button>}
+          <button className={'icon-btn filter-btn' + (p.showFilter || p.active ? ' on' : '')} aria-label="Filter" onClick={() => p.setShowFilter(!p.showFilter)}>
+            <Icon name="filter" />{p.active ? <span className="badge">{p.active}</span> : null}
+          </button>
+        </div>
+      </div>
+      {selecting ? (
+        <div className="dbp-sub sel">
+          <button className="icon-btn" aria-label="Auswahl beenden" onClick={() => p.setSel(new Set())}>✕</button>
+          <b>{sel.size} ausgewählt</b>
+          <span className="grow" />
+          <button className="btn small" onClick={() => p.setSel(new Set(rows.map(g => g.id!)))}>Alle {rows.length.toLocaleString('de')}</button>
+        </div>
+      ) : (
+        <div className="dbp-sub">
+          <span><b>{rows.length.toLocaleString('de')}</b>{rows.length !== p.total ? <span className="muted"> von {p.total.toLocaleString('de')}</span> : null} Partien</span>
+          <button className="chip" onClick={() => setSheet('sort')}>{sortLabel} {p.sort.dir === 1 ? '▲' : '▼'}</button>
+          {(p.active > 0 || filter.q) && <button className="chip" onClick={() => setFilter(emptyFilter())}>✕ Filter</button>}
+          <span className="grow" />
+          <button className="icon-btn" aria-label="Weitere Aktionen" onClick={() => setSheet('menu')}>⋯</button>
+        </div>
+      )}
+      {p.filterPanel}
+
+      <div className="dbp-list" ref={p.box} onScroll={e => p.onScroll(e.currentTarget.scrollTop)}>
+        <div style={{ height: rows.length * p.ROW, position: 'relative' }}>
+          {rows.slice(p.first, p.last).map(card)}
+        </div>
+        {p.loaded && !rows.length && <div className="muted pad center-text">{p.total ? 'Keine Partien passen zu diesen Filtern.' : p.pool === 'otb' ? 'Noch keine OTB-Partien – importiere eine PGN-Datei oder lege eine neue Partie an.' : 'Noch keine Online-Partien – lade sie über „Importieren“ von Lichess oder Chess.com.'}</div>}
+      </div>
+
+      {selecting ? (
+        <div className="dbp-actions">
+          <button onClick={a.analyzeBatch}>Report</button>
+          <button onClick={a.tag}>Schlagwort</button>
+          <button onClick={a.exportPgn}>Export</button>
+          <button onClick={a.move}>Nach {p.other === 'online' ? 'Online' : 'OTB'}</button>
+          <button className="danger" onClick={a.remove}>Löschen</button>
+        </div>
+      ) : (
+        <button className="fab" aria-label="Neue Partie oder importieren" onClick={() => setSheet('add')}>+</button>
+      )}
+
+      {sheet === 'sort' && sheetBox('Sortieren', SORTS.map(x => (
+        <button key={x.key} className={p.sort.key === x.key ? 'on' : ''} onClick={() => pick(x.key, x.dir)}>
+          {x.label}{p.sort.key === x.key ? (p.sort.dir === 1 ? ' ▲' : ' ▼') : ''}
+        </button>
+      )))}
+      {sheet === 'add' && sheetBox('Partie hinzufügen', <>
+        <button onClick={() => openNewGame()}>+ Neue Partie am Brett eingeben</button>
+        <button onClick={a.importOpen}>Importieren (PGN, Lichess, Chess.com)</button>
+      </>)}
+      {sheet === 'menu' && sheetBox(`Aktion für alle ${rows.length.toLocaleString('de')} angezeigten`, <>
+        <button onClick={() => p.setSel(new Set(rows.map(g => g.id!)))}>Alle auswählen …</button>
+        <button onClick={a.analyzeBatch}>Reports erstellen</button>
+        <button onClick={a.exportPgn}>Als PGN exportieren</button>
+        <button onClick={a.tag}>Schlagwort setzen / entfernen</button>
+        <div className="sheet-hint">Einzelne Partien auswählen: Partie lange gedrückt halten.</div>
+      </>)}
+      {p.dialogs}
+    </div>
   );
 }
