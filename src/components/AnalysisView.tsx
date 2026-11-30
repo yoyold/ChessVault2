@@ -11,7 +11,7 @@ import { DateInput, Field, Modal, useMedia } from './ui';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
-import { analyzeGame, CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
+import { analyzeGame, CLASS_INFO, CLASS_ORDER, countClasses, MoveClass } from '../lib/report';
 import { NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
 import { addLines, sideName } from '../lib/repertoire';
@@ -126,7 +126,7 @@ export function AnalysisView() {
     sess.dirty = true; bump();
     toast('Engine-Variante übernommen.');
   };
-  /** Writes the report's verdicts – errors as well as standout moves – into the game as engine comments. */
+  /** Writes the report's verdicts (inaccuracies, mistakes, blunders) into the game as engine comments. */
   const writeReport = () => {
     const sess = state.session;
     const rep = sess.report;
@@ -134,18 +134,10 @@ export function AnalysisView() {
     const mainl = mainline(sess.game.root);
     let n = 0;
     rep.moves.forEach((m, i) => {
+      if (!['inaccuracy', 'mistake', 'blunder'].includes(m.cls)) return;
       const node = mainl[i];
       const ev = rep.evals[i];
-      if (!node) return;
-      if (isHighlight(m.cls)) {
-        // A brilliancy or an only-move needs no "better was ..." – the move itself is the point.
-        const mark = m.cls === 'brilliant' ? 3 : 1;
-        if (!(node.nags ?? []).some(g => g <= 6)) node.nags = [...(node.nags ?? []), mark];
-        node.botComment = `Stockfish: ${CLASS_INFO[m.cls].label} (${formatScore(rep.evals[i + 1])}).`;
-        n++;
-        return;
-      }
-      if (!isError(m.cls) || !ev?.bestSan) return;
+      if (!node || !ev?.bestSan) return;
       const nag = m.cls === 'inaccuracy' ? 6 : m.cls === 'mistake' ? 2 : 4;
       if (!(node.nags ?? []).some(g => g <= 6)) node.nags = [...(node.nags ?? []), nag];
       node.botComment = `Stockfish: ${CLASS_INFO[m.cls].label} (${formatScore(rep.evals[i + 1])}). Besser war ${ev.bestSan} (${formatScore(ev)}).`;
@@ -163,7 +155,7 @@ export function AnalysisView() {
       n++;
     });
     sess.dirty = true; bump();
-    toast(n ? `${n} Engine-Kommentare in die Partie geschrieben.` : 'Keine auffälligen Züge zum Kommentieren.');
+    toast(n ? `${n} Engine-Kommentare in die Partie geschrieben.` : 'Keine Ungenauigkeiten oder Fehler zum Kommentieren.');
   };
   /** The node where the variation containing `n` branches off the line above it. */
   const variationStart = (n: Node): Node => {
@@ -315,7 +307,7 @@ export function AnalysisView() {
   const whitePct = winPct(shown);
   const shapes: DrawShape[] = [];
   if (lines[0]?.pv[0]) shapes.push({ orig: lines[0].pv[0].slice(0, 2) as Key, dest: lines[0].pv[0].slice(2, 4) as Key, brush: 'engine' });
-  const better = report && posIdx > 0 && curMove && isError(curMove.cls) ? report.evals[posIdx - 1] : null;
+  const better = report && posIdx > 0 && curMove && ['inaccuracy', 'mistake', 'blunder'].includes(curMove.cls) ? report.evals[posIdx - 1] : null;
   if (better?.best) shapes.push({ orig: better.best.slice(0, 2) as Key, dest: better.best.slice(2, 4) as Key, brush: 'better' });
   const badge = curMove && cur.uci ? { square: cur.uci.slice(2, 4), color: CLASS_INFO[curMove.cls].color, symbol: CLASS_INFO[curMove.cls].symbol } : null;
 
@@ -612,12 +604,12 @@ export function AnalysisView() {
                   </table>
                   <div className="exp-sub">Schlüsselmomente</div>
                   <div className="moments">
-                    {!report.moves.some(m => isError(m.cls) || isHighlight(m.cls)) && <div className="muted pad small">Keine auffälligen Züge gefunden.</div>}
-                    {report.moves.map((m, i) => ({ m, i })).filter(x => isError(x.m.cls) || isHighlight(x.m.cls)).map(({ m, i }) => (
+                    {!report.moves.some(m => m.cls === 'blunder' || m.cls === 'mistake' || m.cls === 'inaccuracy') && <div className="muted pad small">Keine Ungenauigkeiten oder Fehler gefunden.</div>}
+                    {report.moves.map((m, i) => ({ m, i })).filter(x => x.m.cls === 'blunder' || x.m.cls === 'mistake' || x.m.cls === 'inaccuracy').map(({ m, i }) => (
                       <div key={i} className={'moment' + (posIdx === i + 1 ? ' on' : '')} onClick={() => go(line[i])}>
                         <span className="cls-dot" style={{ background: CLASS_INFO[m.cls].color }}>{CLASS_INFO[m.cls].symbol}</span>
                         <span><b>{Math.floor(line[i].ply / 2) + (line[i].ply % 2)}{line[i].ply % 2 ? '.' : '…'} {line[i].san}</b> – {CLASS_INFO[m.cls].label}
-                          {!isHighlight(m.cls) && report.evals[i].bestSan ? <span className="muted"> · besser: {report.evals[i].bestSan}</span> : null}
+                          {m.cls !== 'great' && report.evals[i].bestSan ? <span className="muted"> · besser: {report.evals[i].bestSan}</span> : null}
                         </span>
                         <span className="muted">{formatScore(report.evals[i + 1])}</span>
                       </div>
