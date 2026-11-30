@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Key } from 'chessground/types';
 import type { DrawShape } from 'chessground/draw';
@@ -11,13 +11,13 @@ import { DateInput, Field, Modal, useMedia } from './ui';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
-import { analyzeGame, CLASS_INFO, CLASS_ORDER, countClasses, MoveClass } from '../lib/report';
+import { analyzeGame, CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
 import { NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
 import { addLines, sideName } from '../lib/repertoire';
 import { noteFor } from '../lib/notes';
 import { normalizeDate } from '../lib/meta';
-import { PositionNote } from './NotesView';
+import { MiniBoard, PositionNote } from './NotesView';
 import { TimeUsage } from './TimeUsage';
 import { TIME_NOTE_HEADER, fmtClock, hasTimes, moveTimes, parseTimeControl } from '../lib/clock';
 import { emptyFilter, setFilter, setView } from '../lib/store';
@@ -25,9 +25,12 @@ import { validateFen } from 'chess.js';
 
 type Tab = 'moves' | 'report' | 'explorer' | 'masters' | 'time' | 'note';
 
-function pvSan(fen: string, pv: string[], max = 12): { text: string; first?: string } {
+/** One move of an engine line: its label in the line and the position it leads to. */
+interface PvMove { label: string; fen: string; from: Key; to: Key }
+
+function pvSan(fen: string, pv: string[], max = 12): { text: string; first?: string; moves: PvMove[] } {
   const c = new Chess(fen);
-  const parts: string[] = [];
+  const moves: PvMove[] = [];
   let first: string | undefined;
   let ply = (parseInt(fen.split(' ')[5] || '1', 10) - 1) * 2 + (c.turn() === 'b' ? 1 : 0);
   for (const u of pv.slice(0, max)) {
@@ -35,10 +38,19 @@ function pvSan(fen: string, pv: string[], max = 12): { text: string; first?: str
     try { m = c.move({ from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4] }); } catch { break; }
     first ??= m.san;
     const no = Math.floor(ply / 2) + 1;
-    parts.push((ply % 2 === 0 ? `${no}. ` : parts.length === 0 ? `${no}… ` : '') + m.san);
+    const label = (ply % 2 === 0 ? `${no}. ` : moves.length === 0 ? `${no}… ` : '') + m.san;
+    moves.push({ label, fen: c.fen(), from: m.from as Key, to: m.to as Key });
     ply++;
   }
-  return { text: parts.join(' '), first };
+  return { text: moves.map(m => m.label).join(' '), first, moves };
+}
+
+/** Where a hovered engine move sits: which line and move, and the room around its row. */
+interface PeekAt { line: number; move: number; x: number; below: number; above: number }
+
+/** One UI unit in pixels (`--u`), read off the body text, whose size is `calc(15 * var(--u))`. */
+function u(): number {
+  return parseFloat(getComputedStyle(document.body).fontSize) / 15 || 1;
 }
 
 export function AnalysisView() {
@@ -63,6 +75,23 @@ export function AnalysisView() {
     return () => ro.disconnect();
   }, []);
   const [lines, setLines] = useState<PV[]>([]);
+  // Preview of the position an engine move leads to, shown while the pointer rests on that move.
+  const [peek, setPeek] = useState<PeekAt | null>(null);
+  const peekEl = useRef<HTMLDivElement>(null);
+  // The preview hangs below the engine card; where that would leave the window, it moves above it.
+  useLayoutEffect(() => {
+    const el = peekEl.current;
+    if (!el || !peek) return;
+    const h = el.offsetHeight;
+    el.style.top = (peek.below + h + 8 * u() > window.innerHeight ? Math.max(8 * u(), peek.above - h - 6 * u()) : peek.below) + 'px';
+  });
+  // A preview is pinned to window coordinates, so scrolling anywhere would leave it behind.
+  useEffect(() => {
+    if (!peek) return;
+    const close = () => setPeek(null);
+    window.addEventListener('scroll', close, true);
+    return () => window.removeEventListener('scroll', close, true);
+  }, [!!peek]);
   const [promo, setPromo] = useState<{ from: string; to: string } | null>(null);
   const [menu, setMenu] = useState<{ node: Node; x: number; y: number } | null>(null);
   const [editHeaders, setEditHeaders] = useState(false);
@@ -97,7 +126,7 @@ export function AnalysisView() {
     sess.dirty = true; bump();
     toast('Engine-Variante übernommen.');
   };
-  /** Writes the report's verdicts (inaccuracies, mistakes, blunders) into the game as engine comments. */
+  /** Writes the report's verdicts – errors as well as standout moves – into the game as engine comments. */
   const writeReport = () => {
     const sess = state.session;
     const rep = sess.report;
@@ -105,10 +134,18 @@ export function AnalysisView() {
     const mainl = mainline(sess.game.root);
     let n = 0;
     rep.moves.forEach((m, i) => {
-      if (!['inaccuracy', 'mistake', 'blunder'].includes(m.cls)) return;
       const node = mainl[i];
       const ev = rep.evals[i];
-      if (!node || !ev?.bestSan) return;
+      if (!node) return;
+      if (isHighlight(m.cls)) {
+        // A brilliancy or an only-move needs no "better was ..." – the move itself is the point.
+        const mark = m.cls === 'brilliant' ? 3 : 1;
+        if (!(node.nags ?? []).some(g => g <= 6)) node.nags = [...(node.nags ?? []), mark];
+        node.botComment = `Stockfish: ${CLASS_INFO[m.cls].label} (${formatScore(rep.evals[i + 1])}).`;
+        n++;
+        return;
+      }
+      if (!isError(m.cls) || !ev?.bestSan) return;
       const nag = m.cls === 'inaccuracy' ? 6 : m.cls === 'mistake' ? 2 : 4;
       if (!(node.nags ?? []).some(g => g <= 6)) node.nags = [...(node.nags ?? []), nag];
       node.botComment = `Stockfish: ${CLASS_INFO[m.cls].label} (${formatScore(rep.evals[i + 1])}). Besser war ${ev.bestSan} (${formatScore(ev)}).`;
@@ -126,7 +163,7 @@ export function AnalysisView() {
       n++;
     });
     sess.dirty = true; bump();
-    toast(n ? `${n} Engine-Kommentare in die Partie geschrieben.` : 'Keine Ungenauigkeiten oder Fehler zum Kommentieren.');
+    toast(n ? `${n} Engine-Kommentare in die Partie geschrieben.` : 'Keine auffälligen Züge zum Kommentieren.');
   };
   /** The node where the variation containing `n` branches off the line above it. */
   const variationStart = (n: Node): Node => {
@@ -237,6 +274,7 @@ export function AnalysisView() {
   const gameOver = chess.isGameOver();
   useEffect(() => {
     setLines([]);
+    setPeek(null);
     if (!settings.engineOn || progress || gameOver) return;
     let last = 0;
     let timer: any;
@@ -277,7 +315,7 @@ export function AnalysisView() {
   const whitePct = winPct(shown);
   const shapes: DrawShape[] = [];
   if (lines[0]?.pv[0]) shapes.push({ orig: lines[0].pv[0].slice(0, 2) as Key, dest: lines[0].pv[0].slice(2, 4) as Key, brush: 'engine' });
-  const better = report && posIdx > 0 && curMove && ['inaccuracy', 'mistake', 'blunder'].includes(curMove.cls) ? report.evals[posIdx - 1] : null;
+  const better = report && posIdx > 0 && curMove && isError(curMove.cls) ? report.evals[posIdx - 1] : null;
   if (better?.best) shapes.push({ orig: better.best.slice(0, 2) as Key, dest: better.best.slice(2, 4) as Key, brush: 'better' });
   const badge = curMove && cur.uci ? { square: cur.uci.slice(2, 4), color: CLASS_INFO[curMove.cls].color, symbol: CLASS_INFO[curMove.cls].symbol } : null;
 
@@ -315,8 +353,18 @@ export function AnalysisView() {
     </div>
   );
 
-  const pv0 = lines[0] ? pvSan(cur.fen, lines[0].pv) : null;
+  const pvLines = useMemo(() => lines.map(l => pvSan(cur.fen, l.pv)), [lines, cur.fen]);
+  const pv0 = pvLines[0] ?? null;
   const playFirst = (l: PV) => { if (l.pv[0]) play({ from: l.pv[0].slice(0, 2), to: l.pv[0].slice(2, 4), promotion: l.pv[0][4] }); };
+  // The move the pointer rests on is held as a position in the lines, not as a copied position: the
+  // engine keeps rewriting its lines, and the preview is meant to follow the move that is on screen.
+  const peekMove = peek && pvLines[peek.line]?.moves[peek.move];
+  const openPeek = (e: React.MouseEvent<HTMLElement>, line: number, move: number) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    // Anchored to the whole card, not to the hovered line, so it never covers the other lines.
+    const card = (e.currentTarget.closest('.engine') as HTMLElement | null)?.getBoundingClientRect() ?? r;
+    setPeek({ line, move, x: r.left + r.width / 2, below: card.bottom + 6 * u(), above: card.top });
+  };
   const engineOn = settings.engineOn && !progress;
   const engineCard = (
     <div className={'card engine' + (phone ? ' engine-strip' : '')}>
@@ -345,12 +393,38 @@ export function AnalysisView() {
         )}
       </div>
       {engineOn && (!phone || pvOpen) && lines.map((l, i) => (
-        <div key={i} className="pv" onClick={() => playFirst(l)} title="Klicken, um den ersten Zug auszuführen">
+        <div
+          key={i}
+          className="pv"
+          onClick={() => playFirst(l)}
+          title="Klicken, um den ersten Zug auszuführen"
+          onMouseLeave={phone ? undefined : () => setPeek(null)}
+        >
           <span className="pv-score">{formatScore(l)}</span>
-          <span className="pv-moves">{pvSan(cur.fen, l.pv).text}</span>
+          <span className="pv-moves">
+            {(pvLines[i]?.moves ?? []).map((m, j) => (
+              <React.Fragment key={j}>
+                {j ? ' ' : ''}
+                <span
+                  className={'pv-move' + (peek?.line === i && peek.move === j ? ' on' : '')}
+                  onMouseEnter={phone ? undefined : e => openPeek(e, i, j)}
+                >{m.label}</span>
+              </React.Fragment>
+            ))}
+          </span>
           <button className="pv-add" title="Als Engine-Variante in die Partie übernehmen" onClick={e => { e.stopPropagation(); insertEngineLine(l); }}>+ Variante</button>
         </div>
       ))}
+      {peekMove && (
+        <div
+          ref={peekEl}
+          className="pv-peek"
+          style={{ top: peek!.below, left: `clamp(calc(100 * var(--u)), ${peek!.x}px, calc(100vw - 100 * var(--u)))` }}
+        >
+          <MiniBoard fen={peekMove.fen} orientation={s.orientation} lastMove={[peekMove.from, peekMove.to]} />
+          <div className="pv-peek-cap"><b>{peekMove.label}</b><span>{formatScore(lines[peek!.line])}</span></div>
+        </div>
+      )}
     </div>
   );
   const menuItems = (
@@ -538,12 +612,12 @@ export function AnalysisView() {
                   </table>
                   <div className="exp-sub">Schlüsselmomente</div>
                   <div className="moments">
-                    {!report.moves.some(m => m.cls === 'blunder' || m.cls === 'mistake' || m.cls === 'inaccuracy') && <div className="muted pad small">Keine Ungenauigkeiten oder Fehler gefunden.</div>}
-                    {report.moves.map((m, i) => ({ m, i })).filter(x => x.m.cls === 'blunder' || x.m.cls === 'mistake' || x.m.cls === 'inaccuracy').map(({ m, i }) => (
+                    {!report.moves.some(m => isError(m.cls) || isHighlight(m.cls)) && <div className="muted pad small">Keine auffälligen Züge gefunden.</div>}
+                    {report.moves.map((m, i) => ({ m, i })).filter(x => isError(x.m.cls) || isHighlight(x.m.cls)).map(({ m, i }) => (
                       <div key={i} className={'moment' + (posIdx === i + 1 ? ' on' : '')} onClick={() => go(line[i])}>
                         <span className="cls-dot" style={{ background: CLASS_INFO[m.cls].color }}>{CLASS_INFO[m.cls].symbol}</span>
                         <span><b>{Math.floor(line[i].ply / 2) + (line[i].ply % 2)}{line[i].ply % 2 ? '.' : '…'} {line[i].san}</b> – {CLASS_INFO[m.cls].label}
-                          {m.cls !== 'great' && report.evals[i].bestSan ? <span className="muted"> · besser: {report.evals[i].bestSan}</span> : null}
+                          {!isHighlight(m.cls) && report.evals[i].bestSan ? <span className="muted"> · besser: {report.evals[i].bestSan}</span> : null}
                         </span>
                         <span className="muted">{formatScore(report.evals[i + 1])}</span>
                       </div>
