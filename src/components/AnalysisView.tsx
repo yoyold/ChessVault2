@@ -7,7 +7,7 @@ import { MoveList } from './MoveList';
 import { EvalGraph } from './EvalGraph';
 import { Explorer } from './Explorer';
 import { MasterExplorer } from './MasterExplorer';
-import { DateInput, Field, Modal } from './ui';
+import { DateInput, Field, Modal, useMedia } from './ui';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
@@ -44,6 +44,10 @@ function pvSan(fen: string, pv: string[], max = 12): { text: string; first?: str
 export function AnalysisView() {
   const { session: s, settings } = useStore();
   const [tab, setTab] = useState<Tab>('moves');
+  const phone = useMedia('(max-width: 900px)');
+  // On a phone the engine lines sit between the board and the notation, so they start out folded
+  // away: the head line alone keeps the moves on screen, and one tap brings the variations back.
+  const [pvOpen, setPvOpen] = useState(false);
   const [lines, setLines] = useState<PV[]>([]);
   const [promo, setPromo] = useState<{ from: string; to: string } | null>(null);
   const [menu, setMenu] = useState<{ node: Node; x: number; y: number } | null>(null);
@@ -361,11 +365,21 @@ export function AnalysisView() {
             <span className="engine-score">{progress ? '…' : formatScore(shown)}</span>
             <span className="muted">{progress ? 'Report läuft' : engineError ? 'Engine konnte nicht geladen werden' : lines[0] ? `Tiefe ${lines[0].depth}` : settings.engineOn && !gameOver ? 'rechnet …' : ''}</span>
             <span className="grow" />
-            <select value={settings.multipv} onChange={e => setSettings({ multipv: +e.target.value })} title="Anzahl Varianten">
-              {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Variante' : 'Varianten'}</option>)}
-            </select>
+            {(!phone || pvOpen) && (
+              <select value={settings.multipv} onChange={e => setSettings({ multipv: +e.target.value })} title="Anzahl Varianten">
+                {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Variante' : 'Varianten'}</option>)}
+              </select>
+            )}
+            {phone && (
+              <button
+                className="pv-toggle"
+                aria-expanded={pvOpen}
+                title={pvOpen ? 'Varianten ausblenden' : 'Varianten einblenden'}
+                onClick={() => setPvOpen(!pvOpen)}
+              >{pvOpen ? '▴' : '▾'}</button>
+            )}
           </div>
-          {settings.engineOn && !progress && lines.map((l, i) => {
+          {settings.engineOn && !progress && (!phone || pvOpen) && lines.map((l, i) => {
             const pv = pvSan(cur.fen, l.pv);
             return (
               <div key={i} className="pv" onClick={() => l.pv[0] && play({ from: l.pv[0].slice(0, 2), to: l.pv[0].slice(2, 4), promotion: l.pv[0][4] })} title="Klicken, um den ersten Zug auszuführen">
