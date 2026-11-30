@@ -132,7 +132,19 @@ cg-board square.move-dest { background: radial-gradient(rgba(30, 26, 22, .28) 19
 cg-board square.oc.move-dest { background: radial-gradient(transparent 0, transparent 78%, rgba(30, 26, 22, .3) 79%); }
 cg-board square.move-dest:hover { background: rgba(67, 173, 165, .35); }
 cg-board square.check { background: radial-gradient(ellipse at center, rgba(207, 85, 70, .95) 0, rgba(207, 85, 70, .6) 35%, transparent 80%); }
-.cg-wrap coords { font-family: var(--mono); font-size: calc(10 * var(--u)); }
+/* Chessground positions the coordinates for a board that sits inside a padded frame: ranks at
+   top: -20px, files at left: 24px with width: 100%. Our board is flush in its box, so those
+   offsets float the ranks above the board and push the files a square to the right, off the
+   h-file. Put them back on the squares: ranks top-left, files bottom-right, as on a score sheet.
+   The theme already colours each label against its own square (dark on light, light on dark) at
+   an alpha of .8, so the strip itself stays at full opacity – dimming it twice washes them out. */
+.cg-wrap coords { font-family: var(--mono); font-size: calc(10 * var(--u)); font-weight: 600; opacity: 1; }
+/* The bands have to line up with the squares exactly, so the inset goes on the labels, not on
+   the strip: any padding on the strip would spread seven square-widths over eight bands. */
+.cg-wrap coords.ranks { left: 0; top: 0; bottom: auto; width: auto; height: 100%; }
+.cg-wrap coords.ranks coord { transform: none; padding-left: calc(3 * var(--u)); }
+.cg-wrap coords.files { left: 0; bottom: calc(1 * var(--u)); width: 100%; height: auto; }
+.cg-wrap coords.files coord { text-align: right; padding-right: calc(3 * var(--u)); }
 .board-box { container-type: size; }
 .move-badge { position: absolute; transform: translate(-60%, -40%); width: 5.8cqw; height: 5.8cqw; border-radius: 50%; color: #fff; font: 700 3.1cqw/5.8cqw var(--mono); letter-spacing: -.06em; text-align: center; z-index: 5; pointer-events: none; box-shadow: 0 0 0 .35cqw var(--ground), 0 .3cqw .9cqw rgba(0, 0, 0, .45); }
 .evalbar { width: calc(26 * var(--u)); background: #26231f; position: relative; overflow: hidden; flex: none; }
@@ -322,17 +334,18 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
      nothing can show through beside it; the board inside goes right up to the screen edges. */
   .board-col {
     position: sticky; top: 0; z-index: 20; flex: none; width: 100%; min-width: 0; align-items: center;
-    background: var(--ground); padding: calc(4 * var(--u)) 0 calc(4 * var(--u)); gap: calc(3 * var(--u));
+    background: var(--ground); padding: calc(3 * var(--u)) 0 calc(3 * var(--u)); gap: calc(2 * var(--u));
     box-shadow: 0 calc(10 * var(--u)) calc(14 * var(--u)) calc(-10 * var(--u)) var(--ground);
   }
   /* Full width where the screen is tall enough, otherwise capped so the panel underneath keeps
      usable room: the subtracted part is what the player rows, the button row and the gaps need.
      svh, not dvh: .main is the scroller, so the document never scrolls and a phone browser keeps
      its address bar up for good – the small viewport is what we actually get, all the time. */
-  .board-col > * { width: min(100%, calc(78svh - calc(140 * var(--u)))); }
-  /* Only the text rows keep an inset – the board itself does not. */
-  .player-bar, .nav-row { padding-left: calc(10 * var(--u)); padding-right: calc(10 * var(--u)); }
-  .player-bar { min-height: calc(22 * var(--u)); }
+  .board-col > * { width: min(100%, calc(80svh - calc(124 * var(--u)))); }
+  /* The button row runs to the board's own edges, so the two line up. Only the player lines keep
+     a small inset, and that one is for the text, not for the row. */
+  .nav-row { padding-left: 0; padding-right: 0; }
+  .player-bar { padding-left: calc(6 * var(--u)); padding-right: calc(6 * var(--u)); min-height: calc(22 * var(--u)); }
   /* A slim bar: the figure it used to carry stands in the engine card right below. */
   .evalbar { width: calc(13 * var(--u)); }
   .evalbar-num { display: none; }
