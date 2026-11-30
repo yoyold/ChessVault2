@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useRef } from 'react';
 import { Node, moveNumber } from '../lib/tree';
 import { NAG_SYMBOL, cleanComment } from '../lib/pgn';
-import { CLASS_INFO, MoveClass } from '../lib/report';
+import { CLASS_INFO, isError, isHighlight, MoveClass } from '../lib/report';
 import { authorBadge } from '../lib/annotator';
 
 interface Props {
@@ -38,7 +38,8 @@ export function MoveList({ root, cur, classes, onSelect, onContext }: Props) {
 
   const move = (n: Node, force: boolean, bot: boolean, numbered = true): ReactNode => {
     const cls = classes.get(n.id);
-    const marked = cls && cls !== 'best' && cls !== 'excellent' && cls !== 'good' && cls !== 'book';
+    // Only errors and standout moves get a symbol – a forced or merely solid move is not worth one.
+    const marked = !!cls && (isError(cls) || isHighlight(cls));
     const all = n.nags ?? [];
     const nags = all.filter(g => g <= 6).map(g => NAG_SYMBOL[g] ?? '').join('');
     const extra = all.filter(g => g > 6).map(g => NAG_SYMBOL[g] ?? '').filter(Boolean).join(' ');

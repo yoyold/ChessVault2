@@ -1,21 +1,86 @@
-import { Chess } from 'chess.js';
+import { Chess, Move } from 'chess.js';
 import { engine, Job, PV, winPct } from './engine';
 import { Node, stripSan } from './tree';
 import { findOpening } from './openings';
 
-export type MoveClass = 'book' | 'great' | 'best' | 'excellent' | 'good' | 'inaccuracy' | 'mistake' | 'blunder';
+export type MoveClass =
+  | 'book' | 'brilliant' | 'great' | 'best' | 'excellent' | 'good' | 'forced'
+  | 'inaccuracy' | 'mistake' | 'blunder';
 
 export const CLASS_INFO: Record<MoveClass, { label: string; symbol: string; color: string }> = {
+  brilliant: { label: 'Brillant', symbol: '!!', color: '#1b9aaa' },
   great: { label: 'Starker Zug', symbol: '!', color: '#2f8f88' },
   best: { label: 'Bester Zug', symbol: '★', color: '#4c8a50' },
   excellent: { label: 'Ausgezeichnet', symbol: '✓', color: '#6a9a62' },
   good: { label: 'Gut', symbol: '·', color: '#8a9a80' },
   book: { label: 'Theorie', symbol: 'T', color: '#8a8073' },
+  forced: { label: 'Erzwungen', symbol: '□', color: '#79818c' },
   inaccuracy: { label: 'Ungenauigkeit', symbol: '?!', color: '#c98a2b' },
   mistake: { label: 'Fehler', symbol: '?', color: '#cf6a34' },
   blunder: { label: 'Patzer', symbol: '??', color: '#bf4334' },
 };
-export const CLASS_ORDER: MoveClass[] = ['great', 'best', 'excellent', 'good', 'book', 'inaccuracy', 'mistake', 'blunder'];
+export const CLASS_ORDER: MoveClass[] = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced', 'inaccuracy', 'mistake', 'blunder'];
+
+/** A move the player got wrong – the ones the key moments and the training cards are built from. */
+export const isError = (c: MoveClass) => c === 'inaccuracy' || c === 'mistake' || c === 'blunder';
+/** A move worth showing off: a sound sacrifice, or the only move that held the position. */
+export const isHighlight = (c: MoveClass) => c === 'brilliant' || c === 'great';
+
+// ---- Classification thresholds, in win-percentage points unless noted ----
+/** How much worse the second best move must be before the played one is "the only move". */
+const ONLY_MOVE_GAP = 12;
+/** A second engine line this close to the first is just as good – the engine names only one. */
+const EQUAL_BEST = 1;
+/** Material (centipawns) a brilliant move has to give up for good. */
+const SAC_MIN = 150;
+/** A brilliant move must still be near-best, keep the position balanced, and not come from a won one. */
+const BRILLIANT_LOSS = 2, BRILLIANT_AFTER = 45, BRILLIANT_BEFORE = 85;
+
+// The king only ever shows up as an attacker, never as a capture – its value just keeps it last in line.
+const VAL: Record<string, number> = { p: 100, n: 300, b: 325, r: 500, q: 900, k: 1e4 };
+
+/**
+ * Static exchange evaluation on one square: the material the side to move wins
+ * there when both sides keep capturing with their least valuable attacker and
+ * either may stop as soon as carrying on would cost them.
+ */
+function see(c: Chess, sq: string): number {
+  let low: Move | null = null;
+  for (const m of c.moves({ verbose: true }))
+    if (m.to === sq && m.captured && (!low || VAL[m.piece] < VAL[low.piece])) low = m;
+  if (!low) return 0;
+  const gain = VAL[low.captured!] + (low.promotion ? VAL[low.promotion] - VAL.p : 0);
+  c.move({ from: low.from, to: low.to, promotion: low.promotion });
+  const back = see(c, sq);
+  c.undo();
+  return Math.max(0, gain - back);
+}
+
+/** The most material the side to move can win by a forced capture sequence anywhere on the board. */
+function bestCapture(c: Chess): number {
+  const seen: Record<string, true> = {};
+  let best = 0;
+  for (const m of c.moves({ verbose: true })) {
+    if (!m.captured || m.isEnPassant() || seen[m.to]) continue;
+    seen[m.to] = true;
+    best = Math.max(best, see(c, m.to));
+  }
+  return best;
+}
+
+/**
+ * Net material a move is worth to its mover, in centipawns: what it wins minus
+ * what the opponent takes straight back. Clearly negative means a sacrifice.
+ */
+function netMaterial(fen: string, uci: string): number {
+  const c = new Chess(fen);
+  let won = 0;
+  try {
+    const m = c.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+    won = (m.captured ? VAL[m.captured] : 0) + (m.promotion ? VAL[m.promotion] - VAL.p : 0);
+  } catch { return 0; }
+  return won - bestCapture(c);
+}
 
 export interface PosEval { cp?: number; mate?: number; best?: string; bestSan?: string; pv?: string }
 export interface MoveReport {
@@ -66,9 +131,11 @@ export async function analyzeGame(
   const fens = [rootFen, ...line.map(n => n.fen)];
   const evals: PosEval[] = [];
   const seconds: (PV | undefined)[] = [];
+  const legal: number[] = [];
   for (let i = 0; i < fens.length; i++) {
     if (ctl.cancelled) return null;
     const c = new Chess(fens[i]);
+    legal.push(c.moves().length);
     const term = terminalEval(c);
     if (term) { evals.push(term); seconds.push(undefined); }
     else {
@@ -95,22 +162,33 @@ export async function analyzeGame(
     const before = pov(evals[i]);
     const after = pov(evals[i + 1]);
     const loss = Math.max(0, before - after);
-    const acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
-    const isBest = line[i].uci === evals[i].best;
+    const second = seconds[i];
+    const gap = second ? before - pov(second) : 0; // how far the second best move falls short
+    // Equally good alternatives count as the best move too – the engine names only one of them.
+    const isBest = line[i].uci === evals[i].best || (!!second && second.pv[0] === line[i].uci && gap <= EQUAL_BEST);
+    const recapture = i > 0 && line[i].san.includes('x') && line[i].uci.slice(2, 4) === line[i - 1].uci.slice(2, 4);
+    const inCheck = i > 0 && /[+#]/.test(line[i - 1].san);
+
     let cls: MoveClass;
     if (i < bookPly && loss < 10) cls = 'book';
+    // Without a choice there is nothing to judge.
+    else if (legal[i] === 1) cls = 'forced';
+    // "Brilliant": a sound sacrifice – material given up for good while the engine still approves.
+    else if (loss < BRILLIANT_LOSS && after >= BRILLIANT_AFTER && before <= BRILLIANT_BEFORE
+      && !recapture && netMaterial(fens[i], line[i].uci) <= -SAC_MIN) cls = 'brilliant';
     else if (isBest || loss < 0.5) {
-      const second = seconds[i];
-      const gap = second ? before - pov(second) : 0;
-      // "Great move": the only good move – but not a plain recapture and not a forced reply to a check
-      const recapture = i > 0 && line[i].san.includes('x') && line[i].uci.slice(2, 4) === line[i - 1].uci.slice(2, 4);
-      const inCheck = i > 0 && /[+#]/.test(line[i - 1].san);
-      cls = isBest && gap >= 25 && after >= 35 && before <= 95 && !recapture && !inCheck ? 'great' : 'best';
-    } else if (loss < 2) cls = 'excellent';
+      // "Great move": the only move that holds the position – but not a plain
+      // recapture and not the forced-looking reply to a check.
+      cls = isBest && !!second && gap >= ONLY_MOVE_GAP && before <= 95 && !recapture && !inCheck ? 'great' : 'best';
+    }
+    else if (loss < 2) cls = 'excellent';
     else if (loss < 5) cls = 'good';
     else if (loss < 10) cls = 'inaccuracy';
     else if (loss < 20) cls = 'mistake';
     else cls = 'blunder';
+
+    // A move without an alternative cannot be an error – whatever went wrong happened earlier.
+    const acc = cls === 'forced' ? 100 : Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * loss) - 3.1669));
     const mr: MoveReport = { cls, loss: Math.round(loss * 10) / 10, acc: Math.round(acc * 10) / 10 };
     if (cls === 'mistake' || cls === 'blunder') { mr.fen = fens[i]; mr.prev = i > 0 ? line[i - 1].uci : undefined; mr.san = line[i].san; }
     moves.push(mr);
