@@ -1,5 +1,6 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
 import { normalizeDate } from '../lib/meta';
+import { useBackClose } from '../lib/route';
 
 const ICONS: Record<string, string> = {
   db: 'M4 5c0-1.1 2.7-2 6-2s6 .9 6 2v10c0 1.1-2.7 2-6 2s-6-.9-6-2V5zM4 5c0 1.1 2.7 2 6 2s6-.9 6-2M4 10c0 1.1 2.7 2 6 2s6-.9 6-2',
@@ -24,6 +25,7 @@ export function Icon({ name }: { name: string }) {
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  useBackClose(true, onClose); // the dialog is only mounted while it is open
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', h);
@@ -115,4 +117,39 @@ export function useMedia(query: string) {
     return () => mq.removeEventListener('change', h);
   }, [query]);
   return match;
+}
+
+/**
+ * The wheel over an element steps through the moves instead of scrolling the page: down one move
+ * forward, up one move back. Deltas are added up, so one notch of a mouse wheel is exactly one move
+ * and a trackpad does not race through the game; a pause or a change of direction starts over.
+ */
+export function useWheelNav(
+  ref: RefObject<HTMLElement | null>,
+  step: (dir: 1 | -1) => void,
+  enabled = true,
+) {
+  const fn = useRef(step);
+  fn.current = step;
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled) return;
+    const STEP = 40; // normalized pixels per move – a wheel notch is 100 (Chrome) or 3 lines (Firefox)
+    let acc = 0;
+    let last = 0;
+    const h = (e: WheelEvent) => {
+      if (e.ctrlKey) return; // pinch or browser zoom
+      e.preventDefault();
+      const d = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? el.clientHeight : 1);
+      if (!d) return;
+      if (e.timeStamp - last > 250 || Math.sign(d) !== Math.sign(acc)) acc = 0;
+      last = e.timeStamp;
+      acc += d;
+      if (Math.abs(acc) < STEP) return;
+      acc = 0;
+      fn.current(d > 0 ? 1 : -1);
+    };
+    el.addEventListener('wheel', h, { passive: false });
+    return () => el.removeEventListener('wheel', h);
+  }, [ref, enabled]);
 }

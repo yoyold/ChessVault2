@@ -7,7 +7,8 @@ import { MoveList } from './MoveList';
 import { EvalGraph } from './EvalGraph';
 import { Explorer } from './Explorer';
 import { MasterExplorer } from './MasterExplorer';
-import { DateInput, Field, Modal, useMedia } from './ui';
+import { DateInput, Field, Modal, useMedia, useWheelNav } from './ui';
+import { useBackClose } from '../lib/route';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
@@ -63,9 +64,11 @@ export function AnalysisView() {
   // phone only: the actions sheet behind ☰ and the folded annotation tools
   const [sheet, setSheet] = useState(false);
   const [annotOpen, setAnnotOpen] = useState(false);
+  useBackClose(sheet, () => setSheet(false));
   // The board column sticks to the top on a phone; its height tells the notation how far to keep the
   // current move clear of it when scrolling it into view.
   const boardCol = useRef<HTMLDivElement>(null);
+  const boardRow = useRef<HTMLDivElement>(null);
   const [boardH, setBoardH] = useState(0);
   useEffect(() => {
     const el = boardCol.current;
@@ -94,6 +97,8 @@ export function AnalysisView() {
   }, [!!peek]);
   const [promo, setPromo] = useState<{ from: string; to: string } | null>(null);
   const [menu, setMenu] = useState<{ node: Node; x: number; y: number } | null>(null);
+  useBackClose(!!promo, () => setPromo(null));
+  useBackClose(!!menu, () => setMenu(null));
   const [editHeaders, setEditHeaders] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -269,6 +274,13 @@ export function AnalysisView() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
+
+  // The wheel over the board steps through the game. Only on a desktop: in the phone layout the board
+  // sits in a scrolling column, where swallowing the wheel would trap the page.
+  useWheelNav(boardRow, dir => {
+    const c = state.session.cur;
+    go(dir > 0 ? c.children[0] : c.parent);
+  }, !phone);
 
   // ----- Live-Engine -----
   const gameOver = chess.isGameOver();
@@ -451,7 +463,7 @@ export function AnalysisView() {
       <div className="board-col" ref={boardCol}>
         {phone && engineCard}
         {playerBar(top)}
-        <div className="board-row">
+        <div className="board-row" ref={boardRow}>
           <div className={'evalbar ' + s.orientation} title={formatScore(shown)}>
             <div className="evalbar-white" style={{ height: `${whitePct}%` }} />
             <span className={'evalbar-num ' + (whitePct >= 50 ? 'onwhite' : 'onblack')}>{formatScore(shown)}</span>
@@ -484,8 +496,8 @@ export function AnalysisView() {
         {playerBar(bottom)}
         {!phone && <div className="nav-row">
           <button className="btn" onClick={() => go(root)} title="Anfang (↑)">⏮</button>
-          <button className="btn" onClick={() => go(cur.parent)} title="Zurück (←)">◀</button>
-          <button className="btn" onClick={() => go(cur.children[0])} title="Vor (→)">▶</button>
+          <button className="btn" onClick={() => go(cur.parent)} title="Zurück (← oder Mausrad)">◀</button>
+          <button className="btn" onClick={() => go(cur.children[0])} title="Vor (→ oder Mausrad)">▶</button>
           <button className="btn" onClick={() => go(lastOfLine(cur))} title="Ende (↓)">⏭</button>
           <span className="grow" />
           <button className="btn" onClick={() => { s.orientation = s.orientation === 'white' ? 'black' : 'white'; bump(); }} title="Brett drehen (F)">⇅ Drehen</button>

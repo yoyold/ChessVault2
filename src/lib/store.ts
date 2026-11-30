@@ -8,6 +8,7 @@ import type { Job } from './engine';
 import { getSyncConfig, syncNow } from './sync';
 import { DEFAULT_BOTS } from './annotator';
 import { onIndexChange, syncIndex } from './posindex';
+import { onRoute, parseRoute, routeHash, writeRoute, type Route } from './route';
 
 export type View = 'home' | 'db' | 'analysis' | 'repertoire' | 'training' | 'notes' | 'tournaments' | 'stats' | 'settings';
 
@@ -115,7 +116,32 @@ export function toast(msg: string, kind: 'ok' | 'err' = 'ok') {
   bump();
 }
 
-export function setView(v: View) { if (state.view === 'analysis' && v !== 'analysis') flushSession(); state.view = v; bump(); }
+export function setView(v: View) { if (state.view === 'analysis' && v !== 'analysis') flushSession(); state.view = v; bump(); syncRoute(); }
+
+// ---------- Address bar ----------
+/** The address the state stands at. */
+const routeNow = (): Route => ({
+  view: state.view,
+  gameId: state.view === 'analysis' && state.session.gameId != null ? state.session.gameId : undefined,
+});
+let applying = false;
+/** Keeps the address bar in step with the state; `replace` overwrites the entry instead of adding one. */
+export function syncRoute(replace = false) { if (!applying) writeRoute(routeNow(), replace); }
+
+/** The other direction: the user went back or forward, so the state follows the address. */
+async function applyRoute(r: Route | null) {
+  // Overlay entries and the forward end of the history carry the address the state already has.
+  if (!r) { syncRoute(true); return; }
+  if (routeHash(r) === routeHash(routeNow())) return;
+  applying = true;
+  try {
+    if (r.gameId != null && state.session.gameId !== r.gameId) await openGame(r.gameId);
+    else setView(r.view);
+  } finally { applying = false; }
+  // The state can end up elsewhere: an unsaved game was kept, a linked game is gone. Then the
+  // address follows the state rather than the other way round.
+  syncRoute(true);
+}
 export function setSettings(p: Partial<Settings>) {
   state.settings = { ...state.settings, ...p };
   localStorage.setItem('caissa.settings', JSON.stringify(state.settings));
@@ -185,6 +211,7 @@ export async function openGame(id: number, ply?: number, path?: string[]) {
   };
   state.view = 'analysis';
   bump();
+  syncRoute();
 }
 
 export async function openNewGame(fen?: string) {
@@ -194,6 +221,7 @@ export async function openNewGame(fen?: string) {
   state.session = s;
   state.view = 'analysis';
   bump();
+  syncRoute();
 }
 
 export async function openPgn(pgn: string) {
@@ -202,6 +230,7 @@ export async function openPgn(pgn: string) {
   state.session = { gameId: null, game, cur: game.root, report: null, dirty: true, orientation: 'white' };
   state.view = 'analysis';
   bump();
+  syncRoute();
 }
 
 /** Saves the current game (new or as an update) including variations, comments and report. */
@@ -226,6 +255,9 @@ export async function saveSession(silent = false) {
   }
   } catch (e: any) { s.dirty = true; toast('Speichern fehlgeschlagen: ' + e.message, 'err'); return; }
   await loadGames();
+  // A new game has an id now: `#/analysis` becomes `#/game/<id>` in place, so going back does not
+  // land on the empty board it was entered on.
+  syncRoute(true);
   if (!silent) toast(s.rep ? 'Repertoire gespeichert.' : 'Partie gespeichert.');
 }
 
@@ -318,8 +350,14 @@ function applyLook() {
 export async function initApp() {
   applyLook();
   onIndexChange(() => bump());
+  const initial = parseRoute(location.hash);
   await loadGames();
-  if (!state.allGames.length) { state.view = 'db'; bump(); }
+  if (initial?.gameId != null) await openGame(initial.gameId);
+  else if (initial) state.view = initial.view;
+  else if (!state.allGames.length) state.view = 'db';
+  writeRoute(routeNow(), true); // every entry carries an address, so going back always has one to read
+  bump();
+  onRoute(applyRoute);
   onLocalChange(() => scheduleSync());
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSession(); });
   if (getSyncConfig()) {
