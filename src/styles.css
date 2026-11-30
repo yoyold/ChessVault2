@@ -204,6 +204,25 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .mv-comment { color: var(--text2); font-style: italic; margin: 0 calc(4 * var(--u)); }
 .mv-var { color: var(--muted); font-size: calc(14 * var(--u)); } .mv-var .mv { font-weight: 400; }
 .mv-var.block { display: block; margin: 1px 0 1px calc(6 * var(--u)); padding-left: calc(10 * var(--u)); border-left: calc(2 * var(--u)) solid var(--line); line-height: 1.65; }
+/* Main line as a score sheet (number | White | Black); comments and variations break the row. */
+.movelist:has(.ml-grid) { padding: 0; }
+/* On a desktop the annotation tools below share the column with the notation: give the moves a
+   floor, let the tab card scroll as a whole when the window is short, and keep the tabs in view. */
+@media (min-width: 901px) {
+  .tabs-card { overflow: auto; }
+  .tabs-card .movelist { flex: 1 0 auto; min-height: calc(180 * var(--u)); max-height: none; }
+  .tabs-card:has(.movelist) .movelist { overflow: visible; }
+  .tabs-card .tabs { position: sticky; top: 0; z-index: 2; background: var(--surface); }
+  .tabs-card .mv { scroll-margin-top: calc(48 * var(--u)); }
+}
+.ml-grid { display: grid; grid-template-columns: calc(38 * var(--u)) minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+.ml-no { display: flex; align-items: center; justify-content: center; background: var(--raised); color: var(--muted); font: calc(12.5 * var(--u)) var(--mono); border-right: 1px solid var(--line); }
+.ml-grid > .mv { display: flex; align-items: center; border-radius: 0; padding: calc(3 * var(--u)) calc(10 * var(--u)); line-height: 1.6; overflow: hidden; text-overflow: ellipsis; }
+.ml-empty { display: flex; align-items: center; padding: 0 calc(10 * var(--u)); color: var(--muted); }
+.ml-interrupt { grid-column: 1 / -1; padding: calc(5 * var(--u)) calc(10 * var(--u)) calc(6 * var(--u)) calc(12 * var(--u)); background: color-mix(in srgb, var(--raised) 45%, transparent); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); font-size: calc(14 * var(--u)); line-height: 1.7; }
+.ml-interrupt .mv-var.block { margin-left: 0; }
+.ml-comments { padding: calc(1 * var(--u)) 0; }
+.ml-comments .mv-comment:first-child { margin-left: 0; }
 .move-verdict { margin: 0 calc(12 * var(--u)) calc(8 * var(--u)); padding: calc(2 * var(--u)) calc(10 * var(--u)); border-left: calc(3 * var(--u)) solid; font-size: calc(14 * var(--u)); flex: none; }
 .comment-box-old { flex: none; margin: 0 calc(12 * var(--u)) calc(12 * var(--u)); width: auto; height: calc(52 * var(--u)); resize: none; font-size: calc(14 * var(--u)); }
 
@@ -367,6 +386,41 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
   .tabs-card { min-height: 0; overflow: visible; }
   .movelist, .report, .explorer, .timeuse { overflow: visible; max-height: none; }
   .rep-tree .movelist { max-height: none; }
+
+  /* -- Analysis, lichess-style: engine strip above the board, controls in a bar at the bottom -- */
+  .analysis { padding-bottom: calc(66 * var(--u)); }
+  .engine-strip { border: 0; border-radius: 0; background: none; padding: 0 calc(2 * var(--u)); box-shadow: none; }
+  .engine-strip .engine-head { gap: calc(8 * var(--u)); align-items: center; min-height: calc(30 * var(--u)); }
+  .engine-strip .engine-score { font-size: calc(15 * var(--u)); min-width: calc(44 * var(--u)); }
+  .engine-strip .engine-depth { flex: none; }
+  .pv-inline { flex: 1; min-width: 0; cursor: pointer; font-size: calc(13.5 * var(--u)); }
+  .engine-strip .pv { padding: calc(5 * var(--u)) 0; }
+  .engine-strip .pv-moves { flex: 1; min-width: 0; }
+  .ana-bar {
+    position: fixed; left: 0; right: 0; bottom: var(--bar); z-index: 25; display: flex;
+    height: calc(54 * var(--u)); background: var(--surface); border-top: 1px solid var(--line);
+  }
+  .ana-bar button {
+    flex: 1 1 0; min-width: 0; border: 0; background: none; color: var(--text); cursor: pointer;
+    font-size: calc(20 * var(--u)); line-height: 1; position: relative; touch-action: manipulation;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  }
+  .ana-bar button.step { flex-grow: 1.5; font-size: calc(24 * var(--u)); }
+  .ana-bar button:active:not(:disabled) { background: var(--hover); }
+  .ana-bar button:disabled { opacity: .3; cursor: default; }
+  .ana-bar button.dot-mark::after {
+    content: ''; position: absolute; top: calc(12 * var(--u)); right: calc(50% - calc(16 * var(--u)));
+    width: calc(8 * var(--u)); height: calc(8 * var(--u)); border-radius: 50%; background: var(--accent);
+  }
+  body:has(.ana-bar) .toast { bottom: calc(var(--bar) + calc(66 * var(--u))); }
+  .ana-sheet-head { display: flex; align-items: center; gap: calc(10 * var(--u)); padding: 0 calc(4 * var(--u)) calc(10 * var(--u)); border-bottom: 1px solid var(--line); }
+  .ana-sheet-list { display: flex; flex-direction: column; max-height: 60svh; overflow: auto; padding-top: calc(4 * var(--u)); }
+  .ana-sheet-list button { text-align: left; background: none; border: 0; color: var(--text); padding: calc(12 * var(--u)) calc(8 * var(--u)); border-radius: calc(4 * var(--u)); cursor: pointer; }
+  .ana-sheet-list button:active { background: var(--hover); }
+  /* keep the current move clear of the sticky board above and the button bar below */
+  .analysis .mv { scroll-margin-top: calc(var(--board-h, 0px) + calc(8 * var(--u))); scroll-margin-bottom: calc(66 * var(--u)); }
+  .annot-fold { padding: calc(8 * var(--u)) calc(12 * var(--u)) calc(12 * var(--u)); }
+  .annot-close { text-align: right; font-size: calc(13 * var(--u)); color: var(--muted); }
 
   .grid2 { grid-template-columns: 1fr; }
   .toast { bottom: calc(var(--bar) + calc(12 * var(--u))); }
@@ -543,6 +597,7 @@ label.btn { display: inline-block; }
   .movelist { line-height: 2.1; }
   .mv { padding: calc(4 * var(--u)) calc(7 * var(--u)); }
   .mv-var.block { line-height: 2; }
+  .ml-grid > .mv { min-height: calc(36 * var(--u)); }
   .annot-row button { min-width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
   .pv { padding: calc(4 * var(--u)) 0; }
   .pv-add { min-height: calc(30 * var(--u)); }

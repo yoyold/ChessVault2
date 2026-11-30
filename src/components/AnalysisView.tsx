@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess } from 'chess.js';
 import type { Key } from 'chessground/types';
 import type { DrawShape } from 'chessground/draw';
@@ -48,6 +48,20 @@ export function AnalysisView() {
   // On a phone the engine lines sit between the board and the notation, so they start out folded
   // away: the head line alone keeps the moves on screen, and one tap brings the variations back.
   const [pvOpen, setPvOpen] = useState(false);
+  // phone only: the actions sheet behind ☰ and the folded annotation tools
+  const [sheet, setSheet] = useState(false);
+  const [annotOpen, setAnnotOpen] = useState(false);
+  // The board column sticks to the top on a phone; its height tells the notation how far to keep the
+  // current move clear of it when scrolling it into view.
+  const boardCol = useRef<HTMLDivElement>(null);
+  const [boardH, setBoardH] = useState(0);
+  useEffect(() => {
+    const el = boardCol.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setBoardH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const [lines, setLines] = useState<PV[]>([]);
   const [promo, setPromo] = useState<{ from: string; to: string } | null>(null);
   const [menu, setMenu] = useState<{ node: Node; x: number; y: number } | null>(null);
@@ -171,6 +185,24 @@ export function AnalysisView() {
   // ----- Navigation -----
   // always act on the live session: the keyboard handler below is bound once and outlives a session change
   const go = (n: Node | null | undefined) => { if (n) { state.session.cur = n; setMenu(null); bump(); } };
+  // Holding ◀ / ▶ keeps stepping, as on lichess: one step at once, then repeated after a short pause.
+  const hold = useRef<{ t?: any; i?: any }>({});
+  const stopHold = () => { clearTimeout(hold.current.t); clearInterval(hold.current.i); hold.current = {}; };
+  useEffect(() => stopHold, []);
+  const repeatProps = (step: () => void) => ({
+    onPointerDown: (e: React.PointerEvent) => {
+      if (e.button !== 0) return;
+      stopHold(); step();
+      hold.current.t = setTimeout(() => { hold.current.i = setInterval(step, 90); }, 380);
+      // the button may turn disabled under the finger at the end of the line and then miss the release
+      window.addEventListener('pointerup', stopHold, { once: true });
+      window.addEventListener('pointercancel', stopHold, { once: true });
+    },
+    onPointerLeave: stopHold,
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+    // keyboard activation (Enter / Space) arrives as a click without a pointer press
+    onClick: (e: React.MouseEvent) => { if (e.detail === 0) step(); },
+  });
   const play = (mv: string | { from: string; to: string; promotion?: string }) => {
     const before = cur.children.length;
     const n = addMove(cur, mv);
@@ -283,9 +315,67 @@ export function AnalysisView() {
     </div>
   );
 
+  const pv0 = lines[0] ? pvSan(cur.fen, lines[0].pv) : null;
+  const playFirst = (l: PV) => { if (l.pv[0]) play({ from: l.pv[0].slice(0, 2), to: l.pv[0].slice(2, 4), promotion: l.pv[0][4] }); };
+  const engineOn = settings.engineOn && !progress;
+  const engineCard = (
+    <div className={'card engine' + (phone ? ' engine-strip' : '')}>
+      <div className="engine-head">
+        <label className="switch" title="Stockfish ein/aus">
+          <input type="checkbox" checked={settings.engineOn} onChange={e => setSettings({ engineOn: e.target.checked })} />
+          {!phone && <span>Stockfish</span>}
+        </label>
+        <span className="engine-score">{progress ? '…' : formatScore(shown)}</span>
+        <span className="muted engine-depth">{progress ? 'Report läuft' : engineError ? 'Engine konnte nicht geladen werden' : lines[0] ? (phone ? `T${lines[0].depth}` : `Tiefe ${lines[0].depth}`) : settings.engineOn && !gameOver ? 'rechnet …' : ''}</span>
+        {phone && !pvOpen && engineOn && pv0 ? (
+          <span className="pv-moves pv-inline" onClick={() => playFirst(lines[0])} title="Antippen, um den ersten Zug auszuführen">{pv0.text}</span>
+        ) : <span className="grow" />}
+        {(!phone || pvOpen) && (
+          <select value={settings.multipv} onChange={e => setSettings({ multipv: +e.target.value })} title="Anzahl Varianten">
+            {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Variante' : 'Varianten'}</option>)}
+          </select>
+        )}
+        {phone && (
+          <button
+            className="pv-toggle"
+            aria-expanded={pvOpen}
+            title={pvOpen ? 'Varianten ausblenden' : 'Varianten einblenden'}
+            onClick={() => setPvOpen(!pvOpen)}
+          >{pvOpen ? '▴' : '▾'}</button>
+        )}
+      </div>
+      {engineOn && (!phone || pvOpen) && lines.map((l, i) => (
+        <div key={i} className="pv" onClick={() => playFirst(l)} title="Klicken, um den ersten Zug auszuführen">
+          <span className="pv-score">{formatScore(l)}</span>
+          <span className="pv-moves">{pvSan(cur.fen, l.pv).text}</span>
+          <button className="pv-add" title="Als Engine-Variante in die Partie übernehmen" onClick={e => { e.stopPropagation(); insertEngineLine(l); }}>+ Variante</button>
+        </div>
+      ))}
+    </div>
+  );
+  const menuItems = (
+    <>
+      <button onClick={() => setEditHeaders(true)}>Partiedaten bearbeiten</button>
+      {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire</button>}
+      {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire</button>}
+      <button onClick={() => { setFilter({ ...emptyFilter(), fen: cur.fen }); setView('db'); }}>Partien mit dieser Stellung suchen</button>
+      <button onClick={() => ownAllVariations()}>Alle Varianten als eigene markieren</button>
+      <button onClick={() => stripAll('comments')}>Alle Kommentare entfernen</button>
+      <button onClick={() => stripAll('variations')}>Alle Varianten entfernen</button>
+      <button onClick={() => openNewGame()}>Neue Partie / leeres Brett</button>
+      <button onClick={() => setPasteOpen(true)}>PGN oder FEN einfügen …</button>
+      <button onClick={() => { navigator.clipboard.writeText(serializeGame(s.game)); toast('PGN kopiert.'); }}>PGN kopieren</button>
+      <button onClick={() => { navigator.clipboard.writeText(cur.fen); toast('FEN kopiert.'); }}>FEN kopieren</button>
+    </>
+  );
+  const unsaved = s.dirty && s.gameId == null && !s.rep;
+  const hasAnnot = !!(cur.comment || cur.pre || cur.botComment !== undefined || cur.nags?.length || cur.shapes?.length);
+  const showAnnot = !phone || annotOpen || hasAnnot;
+
   return (
-    <div className="analysis">
-      <div className="board-col">
+    <div className="analysis" style={{ ['--board-h' as any]: boardH + 'px' }}>
+      <div className="board-col" ref={boardCol}>
+        {phone && engineCard}
         {playerBar(top)}
         <div className="board-row">
           <div className={'evalbar ' + s.orientation} title={formatScore(shown)}>
@@ -318,18 +408,18 @@ export function AnalysisView() {
           </div>
         </div>
         {playerBar(bottom)}
-        <div className="nav-row">
+        {!phone && <div className="nav-row">
           <button className="btn" onClick={() => go(root)} title="Anfang (↑)">⏮</button>
           <button className="btn" onClick={() => go(cur.parent)} title="Zurück (←)">◀</button>
           <button className="btn" onClick={() => go(cur.children[0])} title="Vor (→)">▶</button>
           <button className="btn" onClick={() => go(lastOfLine(cur))} title="Ende (↓)">⏭</button>
           <span className="grow" />
           <button className="btn" onClick={() => { s.orientation = s.orientation === 'white' ? 'black' : 'white'; bump(); }} title="Brett drehen (F)">⇅ Drehen</button>
-        </div>
+        </div>}
       </div>
 
       <div className="side-col">
-        <div className="card game-head">
+        {!phone && <div className="card game-head">
           <div className="gh-main">
             <div className="gh-title ellip">{s.rep ? `Repertoire ${sideName(s.rep)}` : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
             <div className="muted ellip">
@@ -341,55 +431,12 @@ export function AnalysisView() {
           <details className="menu">
             <summary className="btn">⋯</summary>
             <div className="menu-pop" onClick={e => (e.currentTarget.parentElement as HTMLDetailsElement).removeAttribute('open')}>
-              <button onClick={() => setEditHeaders(true)}>Partiedaten bearbeiten</button>
-              {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire</button>}
-              {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire</button>}
-              <button onClick={() => { setFilter({ ...emptyFilter(), fen: cur.fen }); setView('db'); }}>Partien mit dieser Stellung suchen</button>
-              <button onClick={() => ownAllVariations()}>Alle Varianten als eigene markieren</button>
-              <button onClick={() => stripAll('comments')}>Alle Kommentare entfernen</button>
-              <button onClick={() => stripAll('variations')}>Alle Varianten entfernen</button>
-              <button onClick={() => openNewGame()}>Neue Partie / leeres Brett</button>
-              <button onClick={() => setPasteOpen(true)}>PGN oder FEN einfügen …</button>
-              <button onClick={() => { navigator.clipboard.writeText(serializeGame(s.game)); toast('PGN kopiert.'); }}>PGN kopieren</button>
-              <button onClick={() => { navigator.clipboard.writeText(cur.fen); toast('FEN kopiert.'); }}>FEN kopieren</button>
+              {menuItems}
             </div>
           </details>
-        </div>
+        </div>}
 
-        <div className="card engine">
-          <div className="engine-head">
-            <label className="switch">
-              <input type="checkbox" checked={settings.engineOn} onChange={e => setSettings({ engineOn: e.target.checked })} />
-              <span>Stockfish</span>
-            </label>
-            <span className="engine-score">{progress ? '…' : formatScore(shown)}</span>
-            <span className="muted">{progress ? 'Report läuft' : engineError ? 'Engine konnte nicht geladen werden' : lines[0] ? `Tiefe ${lines[0].depth}` : settings.engineOn && !gameOver ? 'rechnet …' : ''}</span>
-            <span className="grow" />
-            {(!phone || pvOpen) && (
-              <select value={settings.multipv} onChange={e => setSettings({ multipv: +e.target.value })} title="Anzahl Varianten">
-                {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Variante' : 'Varianten'}</option>)}
-              </select>
-            )}
-            {phone && (
-              <button
-                className="pv-toggle"
-                aria-expanded={pvOpen}
-                title={pvOpen ? 'Varianten ausblenden' : 'Varianten einblenden'}
-                onClick={() => setPvOpen(!pvOpen)}
-              >{pvOpen ? '▴' : '▾'}</button>
-            )}
-          </div>
-          {settings.engineOn && !progress && (!phone || pvOpen) && lines.map((l, i) => {
-            const pv = pvSan(cur.fen, l.pv);
-            return (
-              <div key={i} className="pv" onClick={() => l.pv[0] && play({ from: l.pv[0].slice(0, 2), to: l.pv[0].slice(2, 4), promotion: l.pv[0][4] })} title="Klicken, um den ersten Zug auszuführen">
-                <span className="pv-score">{formatScore(l)}</span>
-                <span className="pv-moves">{pv.text}</span>
-                <button className="pv-add" title="Als Engine-Variante in die Partie übernehmen" onClick={e => { e.stopPropagation(); insertEngineLine(l); }}>+ Variante</button>
-              </div>
-            );
-          })}
-        </div>
+        {!phone && engineCard}
 
         <div className="card tabs-card">
           <div className="tabs">
@@ -410,7 +457,10 @@ export function AnalysisView() {
                   {better?.bestSan && <span> · besser war <b>{better.bestSan}</b></span>}
                 </div>
               )}
-              <div className="annot">
+              {!showAnnot ? (
+                <div className="annot-fold"><button className="btn small" onClick={() => setAnnotOpen(true)}>✎ Kommentieren</button></div>
+              ) : <div className="annot">
+                {phone && !hasAnnot && <div className="annot-close"><span className="link" onClick={() => setAnnotOpen(false)}>Kommentarfelder ausblenden ▴</span></div>}
                 {cur !== root && NAG_GROUPS.map(g => (
                   <div className="annot-row" key={g.title}>
                     <small>{g.title}</small>
@@ -439,11 +489,11 @@ export function AnalysisView() {
                   <div className="bot-label"><span className="link" onClick={() => { cur.botComment = cur.comment ?? ''; cur.comment = undefined; s.dirty = true; bump(); }}>
                     {cur.comment ? 'Kommentar als Engine/Bot markieren' : '+ Engine-/Bot-Kommentar'}</span></div>
                 )}
-                <div className="hint">
-                  Pfeile und Felder: Rechtsklick (ziehen) auf dem Brett – grün, mit Umschalt rot, mit Alt blau, mit beiden gelb.
-                  {cur.shapes?.length ? <> · <span className="link" onClick={() => { cur.shapes = undefined; s.dirty = true; setShapeTick(t => t + 1); bump(); }}>Markierungen löschen</span></> : null}
-                </div>
-              </div>
+                {(!phone || cur.shapes?.length) && <div className="hint">
+                  {!phone && 'Pfeile und Felder: Rechtsklick (ziehen) auf dem Brett – grün, mit Umschalt rot, mit Alt blau, mit beiden gelb.'}
+                  {cur.shapes?.length ? <>{!phone && ' · '}<span className="link" onClick={() => { cur.shapes = undefined; s.dirty = true; setShapeTick(t => t + 1); bump(); }}>Markierungen löschen</span></> : null}
+                </div>}
+              </div>}
             </>
           )}
 
@@ -516,6 +566,34 @@ export function AnalysisView() {
         </div>
       </div>
 
+      {phone && (
+        <div className="ana-bar">
+          <button onClick={() => setSheet(true)} title="Aktionen" aria-label="Aktionen" className={unsaved ? 'dot-mark' : ''}>☰</button>
+          <button onClick={() => { s.orientation = s.orientation === 'white' ? 'black' : 'white'; bump(); }} title="Brett drehen" aria-label="Brett drehen">⇅</button>
+          <button onClick={() => go(root)} disabled={cur === root} aria-label="Anfang">⏮</button>
+          <button {...repeatProps(() => { const n = state.session.cur.parent; if (n) go(n); else stopHold(); })} disabled={!cur.parent} aria-label="Zurück" className="step">◀</button>
+          <button {...repeatProps(() => { const n = state.session.cur.children[0]; if (n) go(n); else stopHold(); })} disabled={!cur.children.length} aria-label="Vor" className="step">▶</button>
+          <button onClick={() => go(lastOfLine(cur))} disabled={!cur.children.length} aria-label="Ende">⏭</button>
+        </div>
+      )}
+      {phone && sheet && (
+        <div className="sheet-back" onMouseDown={e => { if (e.target === e.currentTarget) setSheet(false); }}>
+          <div className="sheet ana-sheet" role="dialog" aria-label="Aktionen" onClick={e => { if ((e.target as HTMLElement).tagName === 'BUTTON') setSheet(false); }}>
+            <div className="sheet-grip" />
+            <div className="ana-sheet-head">
+              <div className="gh-main">
+                <div className="gh-title ellip">{s.rep ? `Repertoire ${sideName(s.rep)}` : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
+                <div className="muted ellip">
+                  {s.rep ? (s.dirty ? 'wird gespeichert …' : 'wird automatisch gespeichert')
+                    : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, h.ECO, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
+                </div>
+              </div>
+              {(s.gameId == null || s.dirty) && !s.rep && <button className="btn primary" onClick={() => saveSession()} disabled={!s.dirty && s.gameId != null}>Speichern</button>}
+            </div>
+            <div className="ana-sheet-list">{menuItems}</div>
+          </div>
+        </div>
+      )}
       {menu && (
         <div className="ctx-back" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null); }}>
           <div className="menu-pop fixed" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 190) }}>
