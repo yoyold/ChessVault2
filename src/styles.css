@@ -341,11 +341,19 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
      usable room: the subtracted part is what the player rows, the button row and the gaps need.
      svh, not dvh: .main is the scroller, so the document never scrolls and a phone browser keeps
      its address bar up for good – the small viewport is what we actually get, all the time. */
-  .board-col > * { width: min(100%, calc(80svh - calc(124 * var(--u)))); }
+  /* 89 % of the width puts the board itself at about 85 % once the eval bar is taken off it, which
+     is roughly what the other chess apps give you and leaves the panel below a readable strip.
+     The height term takes over on short screens, where the width is not what is scarce. */
+  .board-col > * { width: min(89%, calc(80svh - calc(124 * var(--u)))); }
   /* The button row runs to the board's own edges, so the two line up. Only the player lines keep
      a small inset, and that one is for the text, not for the row. */
   .nav-row { padding-left: 0; padding-right: 0; }
   .player-bar { padding-left: calc(6 * var(--u)); padding-right: calc(6 * var(--u)); min-height: calc(22 * var(--u)); }
+  /* Everything between the board and the notation is what keeps the moves off the screen, so the
+     game line and the engine lines stay as tight as they can while still being tappable. */
+  .game-head { padding: calc(7 * var(--u)) calc(10 * var(--u)); }
+  .engine { padding: calc(3 * var(--u)) calc(10 * var(--u)); }
+  .engine-head { min-height: calc(26 * var(--u)); }
   /* A slim bar: the figure it used to carry stands in the engine card right below. */
   .evalbar { width: calc(13 * var(--u)); }
   .evalbar-num { display: none; }
@@ -532,8 +540,8 @@ label.btn { display: inline-block; }
   .mv { padding: calc(4 * var(--u)) calc(7 * var(--u)); }
   .mv-var.block { line-height: 2; }
   .annot-row button { min-width: calc(40 * var(--u)); height: calc(40 * var(--u)); }
-  .pv { padding: calc(8 * var(--u)) 0; }
-  .pv-add { min-height: calc(36 * var(--u)); }
+  .pv { padding: calc(4 * var(--u)) 0; }
+  .pv-add { min-height: calc(30 * var(--u)); }
   .thead.trow { height: calc(40 * var(--u)); }
   .tour-main, .tour-game { padding-top: calc(12 * var(--u)); padding-bottom: calc(12 * var(--u)); }
   .exp-table td, .exp-table th { padding-top: calc(9 * var(--u)); padding-bottom: calc(9 * var(--u)); }
