@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { formatScore, winPct } from '../lib/engine';
-import { CLASS_INFO, Report } from '../lib/report';
+import { CLASS_INFO, isError, isHighlight, Report } from '../lib/report';
 import type { Node } from '../lib/tree';
 
 /** Evaluation graph: one point per ply, hover shows move and evaluation, click jumps to the position. */
@@ -24,7 +24,7 @@ export function EvalGraph({ report, line, current, onPick }: { report: Report; l
     return `${Math.floor((nd.ply + 1) / 2)}${nd.ply % 2 ? '.' : '…'} ${nd.san}`;
   };
   const hm = hover != null && hover > 0 ? report.moves[hover - 1] : null;
-  const notable = hm && ['inaccuracy', 'mistake', 'blunder', 'great'].includes(hm.cls);
+  const notable = !!hm && (isError(hm.cls) || isHighlight(hm.cls));
   return (
     <div className="evalgraph" onMouseMove={e => setHover(idxAt(e))} onMouseLeave={() => setHover(null)} onClick={e => onPick(idxAt(e))}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none">
@@ -34,7 +34,7 @@ export function EvalGraph({ report, line, current, onPick }: { report: Report; l
         <path d={d} className="eg-line" vectorEffect="non-scaling-stroke" />
       </svg>
       {report.moves.map((m, i) =>
-        m.cls === 'blunder' || m.cls === 'mistake' || m.cls === 'inaccuracy' || m.cls === 'great' ? (
+        isError(m.cls) || isHighlight(m.cls) ? (
           <span key={i} className={'eg-dot' + (m.cls === 'inaccuracy' ? ' sm' : '')} style={{ left: pct(fx(i + 1)), top: pct(fy(i + 1)), background: CLASS_INFO[m.cls].color }} />
         ) : null)}
       {current >= 0 && current < n && <span className="eg-cur" style={{ left: pct(fx(current)) }} />}
