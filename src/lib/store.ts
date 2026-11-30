@@ -13,6 +13,8 @@ export type View = 'home' | 'db' | 'analysis' | 'repertoire' | 'training' | 'not
 
 export interface Settings {
   theme: 'dark' | 'light';
+  /** Dark theme only: how far the board is dimmed, 0 (off) to 0.4 – takes the glare off the squares. */
+  boardDim: number;
   reportDepth: number;
   multipv: number;
   me: string;
@@ -67,7 +69,7 @@ interface State {
   bg: { done: number; total: number; label: string } | null;
 }
 
-const defaultSettings: Settings = { theme: 'dark', reportDepth: 14, multipv: 3, me: '', engineOn: true, scale: 1.3, bots: DEFAULT_BOTS };
+const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, scale: 1.3, bots: DEFAULT_BOTS };
 
 function loadSettings(): Settings {
   try { return { ...defaultSettings, ...JSON.parse(localStorage.getItem('caissa.settings') || '{}') }; }
@@ -311,8 +313,18 @@ export function scheduleSync(delay = 4000) {
 }
 
 function applyLook() {
-  document.documentElement.dataset.theme = state.settings.theme;
-  document.documentElement.style.setProperty('--scale', String(state.settings.scale));
+  const root = document.documentElement;
+  root.dataset.theme = state.settings.theme;
+  root.style.setProperty('--scale', String(state.settings.scale));
+  // The light theme is bright everywhere, so dimming only the board there would just look broken.
+  const dim = state.settings.theme === 'dark' ? Math.min(0.4, Math.max(0, state.settings.boardDim || 0)) : 0;
+  if (dim > 0) {
+    root.dataset.boardDim = '';
+    root.style.setProperty('--board-dim', String(1 - dim));
+  } else {
+    delete root.dataset.boardDim;
+    root.style.removeProperty('--board-dim');
+  }
 }
 
 export async function initApp() {

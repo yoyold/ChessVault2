@@ -88,6 +88,14 @@ input[type='checkbox'] { accent-color: var(--accent); width: calc(15 * var(--u))
 .field { display: flex; flex-direction: column; gap: calc(4 * var(--u)); min-width: 0; }
 .field > span { font-size: calc(13 * var(--u)); color: var(--muted); }
 .field select { width: 100%; }
+/* Range inputs get none of the box the text inputs above have: the track is the control. */
+.slider-row { display: flex; align-items: center; gap: calc(10 * var(--u)); }
+.slider-row .num { flex: none; min-width: calc(44 * var(--u)); color: var(--text2); }
+input[type='range'].slider { -webkit-appearance: none; appearance: none; background: none; border: 0; padding: 0; height: calc(18 * var(--u)); cursor: pointer; }
+input[type='range'].slider::-webkit-slider-runnable-track { height: calc(4 * var(--u)); border-radius: calc(2 * var(--u)); background: var(--line-strong); }
+input[type='range'].slider::-moz-range-track { height: calc(4 * var(--u)); border-radius: calc(2 * var(--u)); background: var(--line-strong); }
+input[type='range'].slider::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: calc(14 * var(--u)); height: calc(14 * var(--u)); border-radius: 50%; background: var(--accent); border: 0; margin-top: calc(-5 * var(--u)); }
+input[type='range'].slider::-moz-range-thumb { width: calc(14 * var(--u)); height: calc(14 * var(--u)); border-radius: 50%; background: var(--accent); border: 0; }
 .range { display: flex; align-items: center; gap: calc(6 * var(--u)); color: var(--muted); }
 .check { display: flex; align-items: center; gap: calc(8 * var(--u)); cursor: pointer; padding-bottom: calc(7 * var(--u)); }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: calc(4 * var(--u)); overflow: hidden; }
@@ -126,6 +134,15 @@ input[type='checkbox'] { accent-color: var(--accent); width: calc(15 * var(--u))
 .board-box { position: absolute; inset: 0; }
 .cg-host { width: 100%; height: 100%; }
 cg-board { background-color: transparent; background-image: var(--board); }
+/* Eye-care dimming (dark theme only, see applyLook): the board, the pieces on it and the white
+   half of the eval bar are the brightest thing on a dark screen. The filter on cg-board takes the
+   squares, the pieces and the highlights along with it; the labels and the bar beside it are dimmed
+   by the same factor so the whole board column stays of a piece. Drawn arrows and move badges keep
+   their full strength, so the analysis markup stays legible. The filter is attached only while
+   dimming is on, so an undimmed board gets no stacking context of its own. */
+:root[data-board-dim] cg-board,
+:root[data-board-dim] .cg-wrap coords,
+:root[data-board-dim] .evalbar { filter: brightness(var(--board-dim, 1)); }
 cg-board square.last-move { background-color: rgba(223, 163, 78, .42); }
 cg-board square.selected { background-color: rgba(67, 173, 165, .45); }
 cg-board square.move-dest { background: radial-gradient(rgba(30, 26, 22, .28) 19%, transparent 20%); }

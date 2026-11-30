@@ -66,6 +66,17 @@ export function SettingsView() {
               <button className={settings.theme === 'light' ? 'on' : ''} onClick={() => setSettings({ theme: 'light' })}>Hell</button>
             </div>
           </Field>
+          {settings.theme === 'dark' && (
+            <Field label="Brett abdunkeln (Augenschonung)">
+              <div className="slider-row">
+                <input
+                  type="range" className="slider" min={0} max={0.4} step={0.02}
+                  value={settings.boardDim} onChange={e => setSettings({ boardDim: +e.target.value })}
+                />
+                <span className="num">{settings.boardDim ? Math.round(settings.boardDim * 100) + ' %' : 'Aus'}</span>
+              </div>
+            </Field>
+          )}
           <Field label="Darstellungsgröße">
             <select value={settings.scale} onChange={e => setSettings({ scale: +e.target.value })}>
               <option value={1}>Klein (100 %)</option><option value={1.15}>Mittel (115 %)</option><option value={1.3}>Groß (130 %)</option>
