@@ -8,6 +8,13 @@ export function normMoves(s: string): string {
   return s.replace(/\d+\.+/g, ' ').replace(/[+#!?]/g, '').replace(/0/g, 'O').trim().split(/\s+/).filter(Boolean).join(' ');
 }
 
+/**
+ * A name field holds one name or several alternatives separated by semicolons
+ * (the format of the `me` setting, e.g. "Lichess-Name; Chess.com-Name; OTB-Name").
+ * A game matches when any one of them occurs in the player's name.
+ */
+const nameList = (s: string) => s.split(';').map(x => norm(x.trim())).filter(Boolean);
+
 export function buildPredicate(f: Filter, positionHits?: Set<number>): (g: GameMeta) => boolean {
   const tests: ((g: GameMeta) => boolean)[] = [];
   if (f.fen.trim() && positionHits) tests.push(g => positionHits.has(g.id!));
@@ -16,12 +23,12 @@ export function buildPredicate(f: Filter, positionHits?: Set<number>): (g: GameM
     const hay = norm(`${g.white} ${g.black} ${g.event} ${g.site} ${g.opening} ${g.eco} ${g.date} ${g.tags.join(' ')} ${g.source}`);
     return words.every(w => hay.includes(w));
   });
-  const w = norm(f.white.trim()), b = norm(f.black.trim());
-  if (w || b) tests.push(g => {
+  const wl = nameList(f.white), bl = nameList(f.black);
+  if (wl.length || bl.length) tests.push(g => {
     const gw = norm(g.white), gb = norm(g.black);
-    const straight = (!w || gw.includes(w)) && (!b || gb.includes(b));
-    if (straight) return true;
-    return f.ignoreColors && (!w || gb.includes(w)) && (!b || gw.includes(b));
+    const hits = (l: string[], v: string) => !l.length || l.some(n => v.includes(n));
+    if (hits(wl, gw) && hits(bl, gb)) return true;
+    return f.ignoreColors && hits(wl, gb) && hits(bl, gw);
   });
   if (!(f.res.w && f.res.d && f.res.b)) tests.push(g =>
     (f.res.w && g.result === '1-0') || (f.res.d && g.result === '1/2-1/2') || (f.res.b && g.result === '0-1'));

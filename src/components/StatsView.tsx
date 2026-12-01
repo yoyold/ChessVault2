@@ -22,7 +22,11 @@ export function StatsView() {
   }, [games]);
   const own = myNames();
   const names = who ? [who.toLowerCase()] : own.length ? own : players[0] ? [players[0][0].toLowerCase()] : [];
-  const me = who || (own.length ? settings.me.split(';')[0].trim() : players[0]?.[0] || '');
+  const ownLabels = settings.me.split(';').map(x => x.trim()).filter(Boolean);
+  const me = who || (own.length ? ownLabels[0] : players[0]?.[0] || '');
+  // The name filter of the database takes alternatives separated by semicolons, so a drill-down
+  // keeps every own name – otherwise e.g. over-the-board games under the real name drop out.
+  const meFilter = who || (own.length ? ownLabels.join('; ') : players[0]?.[0] || '');
   const namesKey = names.join(';');
   const since = period ? Date.now() - +period * 86400000 : 0;
 
@@ -91,7 +95,7 @@ export function StatsView() {
         <thead><tr><th>Eröffnung</th><th className="num">Partien</th><th>Sieg / Remis / Niederlage</th><th className="num">Score</th><th className="num" title="Durchschnittliche Genauigkeit in Partien mit Report">Gen.</th></tr></thead>
         <tbody>
           {list.map(([k, a]) => (
-            <tr key={k} onClick={() => drill({ [color]: me, ignoreColors: false, opening: k === 'Unbekannt' ? '' : k })}>
+            <tr key={k} onClick={() => drill({ [color]: meFilter, ignoreColors: false, opening: k === 'Unbekannt' ? '' : k })}>
               <td className="ellip">{k}</td><td className="num">{a.n}</td>
               <td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
               <td className="num">{(o => (o ? (o.s / o.n).toFixed(0) : ''))(st.opAcc.get((color === 'white' ? 'w' : 'b') + k))}</td>
@@ -111,7 +115,7 @@ export function StatsView() {
         <PoolSwitch />
         <label className="muted small">Spieler</label>
         <select value={who} onChange={e => setWho(e.target.value)}>
-          <option value="">{own.length ? `Ich (${settings.me.split(';').map(x => x.trim()).filter(Boolean).join(', ')})` : `${me} (häufigster Spieler)`}</option>
+          <option value="">{own.length ? `Ich (${ownLabels.join(', ')})` : `${me} (häufigster Spieler)`}</option>
           {players.map(([n, c]) => <option key={n} value={n}>{n} ({c})</option>)}
         </select>
         <select value={period} onChange={e => setPeriod(e.target.value)}>
@@ -153,7 +157,7 @@ export function StatsView() {
           <table className="exp-table">
             <tbody>
               {st.years.map(([k, a]) => (
-                <tr key={k} onClick={() => drill({ white: me, yearFrom: k, yearTo: k })}><td>{k}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td></tr>
+                <tr key={k} onClick={() => drill({ white: meFilter, yearFrom: k, yearTo: k })}><td>{k}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td></tr>
               ))}
             </tbody>
           </table>
@@ -177,7 +181,7 @@ export function StatsView() {
           <table className="exp-table">
             <tbody>
               {st.opp.map(([k, a]) => (
-                <tr key={k} onClick={() => drill({ white: me, black: k, ignoreColors: true })}>
+                <tr key={k} onClick={() => drill({ white: meFilter, black: k, ignoreColors: true })}>
                   <td className="ellip">{k}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
                 </tr>
               ))}
@@ -189,7 +193,7 @@ export function StatsView() {
           <table className="exp-table">
             <tbody>
               {st.byTc.filter(([, a]) => a.n).map(([k, a]) => (
-                <tr key={k} onClick={() => drill({ white: me, tc: k })}>
+                <tr key={k} onClick={() => drill({ white: meFilter, tc: k })}>
                   <td>{k}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
                 </tr>
               ))}
