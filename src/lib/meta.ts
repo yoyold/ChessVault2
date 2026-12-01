@@ -1,6 +1,6 @@
 import { GameMeta, shardOf } from './db';
 import { parseHeaders, movetextOf, quickMainline } from './pgn';
-import { findOpening } from './openings';
+import { openingOfMoves } from './openings';
 
 function hashStr(s: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -102,7 +102,7 @@ export function metaFromPgn(pgn: string, source: string): GameMeta {
   const h = parseHeaders(pgn);
   const sans = h.FEN ? [] : quickMainline(movetextOf(pgn));
   const sansAll = h.FEN ? quickMainline(movetextOf(pgn)) : sans;
-  const op = sans.length ? findOpening(sans) : null;
+  const op = sans.length ? openingOfMoves(sans) : null;
   const date = normalizeDate(h.Date || h.UTCDate);
   const year = parseInt(date.slice(0, 4), 10) || 0;
   const moves = sans.join(' ');
@@ -119,7 +119,10 @@ export function metaFromPgn(pgn: string, source: string): GameMeta {
     event: h.Event && h.Event.trim() !== '?' ? h.Event.trim() : '',
     site: h.Site && h.Site !== '?' ? h.Site : '',
     round: h.Round && h.Round !== '?' ? h.Round : '',
-    eco: (h.ECO && h.ECO !== '?' ? h.ECO : op?.eco) || '',
+    // Code and name are one statement about the opening: taking the code from the file and the name
+    // from our own table produced pairs that contradicted each other ("E08 · Indian Defense"). The
+    // file's headers stand in only where we cannot name the opening ourselves.
+    eco: op?.eco || (h.ECO && h.ECO !== '?' ? h.ECO : ''),
     opening: op?.name || lichessOpening,
     moves,
     plies: sansAll.length,

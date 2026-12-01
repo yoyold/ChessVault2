@@ -153,7 +153,8 @@ export async function analyzeGame(
 
   const sans = line.map(n => stripSan(n.san));
   const standard = rootFen.startsWith('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w');
-  const bookPly = standard ? findOpening(sans)?.ply ?? 0 : 0;
+  // fens[0] is the starting position; the opening table is walked over the positions after each move.
+  const bookPly = standard ? findOpening(fens.slice(1))?.ply ?? 0 : 0;
   const moves: MoveReport[] = [];
   const accs: { w: number[]; b: number[] } = { w: [], b: [] };
   for (let i = 0; i < line.length; i++) {
