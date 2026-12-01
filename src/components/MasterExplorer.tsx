@@ -9,13 +9,13 @@ import { nGames, resultLabel } from '../lib/filter';
  * Opening tree from the Lichess masters database. It lives in its own tab so that these games stay
  * apart from the user's own ones in the Eröffnungsbaum – neither side is ever counted into the other.
  */
-export function MasterExplorer({ fen, sans, standard, onPlay }: { fen: string; sans: string[]; standard: boolean; onPlay: (san: string) => void }) {
+export function MasterExplorer({ fen, fens, standard, onPlay }: { fen: string; fens: string[]; standard: boolean; onPlay: (san: string) => void }) {
   const [data, setData] = useState<MasterData | null>(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [opening, setOpening] = useState(''); // id of the master game being fetched
   const [retry, setRetry] = useState(0);
-  const deep = sans.length >= MAX_PLIES;
+  const deep = fens.length >= MAX_PLIES;
   const off = !standard || deep;
 
   useEffect(() => {
@@ -47,11 +47,11 @@ export function MasterExplorer({ fen, sans, standard, onPlay }: { fen: string; s
     finally { setOpening(''); }
   };
 
-  const op = standard ? findOpening(sans) : null;
+  const op = standard ? findOpening(fens) : null;
   return (
     <div className="explorer">
       <div className="exp-head">
-        <strong>{op ? `${op.eco} · ${op.name}` : standard && !sans.length ? 'Grundstellung' : 'Stellung'}</strong>
+        <strong>{op ? `${op.eco} · ${op.name}` : standard && !fens.length ? 'Grundstellung' : 'Stellung'}</strong>
         <span className="muted">
           {!standard ? 'Die Meisterdatenbank enthält nur Standardschach.'
             : deep ? `Die Meisterdatenbank reicht ${MAX_PLIES} Halbzüge tief.`

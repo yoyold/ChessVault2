@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import { db, GameMeta, onLocalChange, updateGame, addGames, kvGet, patchGames } from './db';
+import { db, GameMeta, onLocalChange, updateGame, addGames, kvGet, kvSet, patchGames } from './db';
 import { Game, Node, newGame, mainline, stripSan } from './tree';
 import { parseGame, serializeGame } from './pgn';
 import { isOnline, metaFromPgn, normalizeDate } from './meta';
+import { openingOfMoves } from './openings';
 import { analyzeGame, errorCounts, Report } from './report';
 import type { Job } from './engine';
 import { getSyncConfig, syncNow } from './sync';
@@ -167,6 +168,40 @@ export async function loadGames() {
   syncIndex(state.allGames); // background; views re-render through onIndexChange
   state.loaded = true;
   bump();
+  reclassifyOpenings(state.allGames); // background; the lists refresh when it is through
+}
+
+/**
+ * Revision of the opening table the stored games were classified with. Up to revision 1 the table was
+ * keyed by move order, so a game that reached a known opening by a different order of moves was named
+ * after the moves it had opened with – the Closed Catalan by way of 2.Nf3 came out as an Indian
+ * Defense. Raising this re-classifies the stored games once.
+ */
+const OPENINGS_REV = 2;
+
+/**
+ * Brings the opening stored with each game in line with the current table. Runs in slices so that a
+ * large database does not lock up the page, and leaves a game alone where the table cannot name it:
+ * its code and name may be the ones the file it came from carried.
+ */
+async function reclassifyOpenings(games: GameMeta[]) {
+  if (await kvGet('openingsRev', 1) >= OPENINGS_REV) return;
+  const patch = new Map<number, { eco: string; opening: string }>();
+  let slice = performance.now();
+  for (const g of games) {
+    const op = g.moves ? openingOfMoves(g.moves.split(' ')) : null;
+    if (op && (op.eco !== g.eco || op.name !== g.opening)) patch.set(g.id!, { eco: op.eco, opening: op.name });
+    if (performance.now() - slice > 14) { // keep the page responsive
+      await new Promise(r => setTimeout(r));
+      slice = performance.now();
+    }
+  }
+  if (patch.size) {
+    await patchGames([...patch.keys()], g => patch.get(g.id!)!);
+    for (const g of games) Object.assign(g, patch.get(g.id!));
+    bump();
+  }
+  await kvSet('openingsRev', OPENINGS_REV);
 }
 
 const poolOf = (games: GameMeta[], pool: Pool) => games.filter(g => isOnline(g) === (pool === 'online'));

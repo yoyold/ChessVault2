@@ -12,6 +12,7 @@ import { useBackClose } from '../lib/route';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
+import { findOpening } from '../lib/openings';
 import { analyzeGame, CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
 import { NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
@@ -337,7 +338,10 @@ export function AnalysisView() {
   const top = s.orientation === 'white' ? 'Black' : 'White';
   const bottom = s.orientation === 'white' ? 'White' : 'Black';
   const standard = root.fen === START_FEN;
-  const sans = pathTo(cur).map(n => stripSan(n.san));
+  const fens = pathTo(cur).map(n => n.fen);
+  // The code beside the game's name is our own classification of its main line, so that it cannot
+  // contradict the opening named in the Eröffnungsbaum. The file's header stands in where we have none.
+  const eco = (standard ? findOpening(line.slice(0, 36).map(n => n.fen))?.eco : '') || h.ECO;
   const counts = report ? countClasses(report, root.fen.split(' ')[1] === 'w') : null;
 
   const jumpToClass = (cls: MoveClass, side: 0 | 1) => {
@@ -510,7 +514,7 @@ export function AnalysisView() {
             <div className="gh-title ellip">{s.rep ? `Repertoire ${sideName(s.rep)}` : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
             <div className="muted ellip">
               {s.rep ? (s.dirty ? 'wird gespeichert …' : 'Züge am Brett eingeben – wird automatisch gespeichert')
-                : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, h.ECO, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
+                : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, eco, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
             </div>
           </div>
           <button className="btn primary" onClick={() => saveSession()} disabled={!s.dirty && s.gameId != null}>Speichern</button>
@@ -645,8 +649,8 @@ export function AnalysisView() {
             </div>
           )}
 
-          {tab === 'explorer' && <Explorer fen={cur.fen} sans={sans} standard={standard} onPlay={san => play(san)} />}
-          {tab === 'masters' && <MasterExplorer fen={cur.fen} sans={sans} standard={standard} onPlay={san => play(san)} />}
+          {tab === 'explorer' && <Explorer fen={cur.fen} fens={fens} standard={standard} onPlay={san => play(san)} />}
+          {tab === 'masters' && <MasterExplorer fen={cur.fen} fens={fens} standard={standard} onPlay={san => play(san)} />}
           {tab === 'time' && <TimeUsage key={root.id} line={line} cur={cur} onSelect={go} />}
           {tab === 'note' && <PositionNote fen={cur.fen} />}
         </div>
@@ -671,7 +675,7 @@ export function AnalysisView() {
                 <div className="gh-title ellip">{s.rep ? `Repertoire ${sideName(s.rep)}` : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
                 <div className="muted ellip">
                   {s.rep ? (s.dirty ? 'wird gespeichert …' : 'wird automatisch gespeichert')
-                    : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, h.ECO, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
+                    : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, eco, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
                 </div>
               </div>
               {(s.gameId == null || s.dirty) && !s.rep && <button className="btn primary" onClick={() => saveSession()} disabled={!s.dirty && s.gameId != null}>Speichern</button>}
