@@ -112,8 +112,8 @@ export function DatabaseView() {
     toast(`${nGames(t.length)} verschoben.`);
   };
 
-  const F = (k: keyof typeof filter, ph = '', w?: number) => (
-    <input value={filter[k] as string} placeholder={ph} style={w ? { width: w } : undefined} onChange={e => setFilter({ [k]: e.target.value } as any)} />
+  const F = (k: keyof typeof filter, ph = '', w?: number, title?: string) => (
+    <input value={filter[k] as string} placeholder={ph} title={title} style={w ? { width: w } : undefined} onChange={e => setFilter({ [k]: e.target.value } as any)} />
   );
 
   if (loaded && !allGames.length) return (
@@ -133,8 +133,8 @@ export function DatabaseView() {
 
   const filterPanel = (
     <div className="filter-panel card">
-      <Field label="Weiß">{F('white', 'Name')}</Field>
-      <Field label="Schwarz">{F('black', 'Name')}</Field>
+      <Field label="Weiß">{F('white', 'Name', undefined, 'Mehrere Namen mit Semikolon trennen – die Partie passt, wenn einer davon vorkommt.')}</Field>
+      <Field label="Schwarz">{F('black', 'Name', undefined, 'Mehrere Namen mit Semikolon trennen – die Partie passt, wenn einer davon vorkommt.')}</Field>
       <label className="check"><input type="checkbox" checked={filter.ignoreColors} onChange={e => setFilter({ ignoreColors: e.target.checked })} /> Farben ignorieren</label>
       <Field label="Ergebnis">
         <div className="seg">
