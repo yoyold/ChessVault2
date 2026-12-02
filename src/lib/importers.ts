@@ -40,7 +40,8 @@ export async function importPgnText(text: string, source: string, onProgress?: (
 }
 
 export async function fetchLichess(user: string, max: number, perf: string, onStatus: (s: string) => void): Promise<string> {
-  const p = new URLSearchParams({ max: String(max), opening: 'true', clocks: 'false', evals: 'false' });
+  // clocks=true puts [%clk …] on every move, which is what the time usage reads
+  const p = new URLSearchParams({ max: String(max), opening: 'true', clocks: 'true', evals: 'false' });
   if (perf) p.set('perfType', perf);
   onStatus('Lade Partien von Lichess …');
   const res = await fetch(`https://lichess.org/api/games/user/${encodeURIComponent(user.trim())}?${p}`, { headers: { Accept: 'application/x-chess-pgn' } });
