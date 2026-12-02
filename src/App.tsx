@@ -19,7 +19,7 @@ const NAV: NavEntry[] = [
   { id: 'home', icon: 'home', label: 'Übersicht' },
   { id: 'db', icon: 'db', label: 'Datenbank' },
   { id: 'tournaments', icon: 'trophy', label: 'Turniere' },
-  { id: 'players', icon: 'user', label: 'Spieler' },
+  { id: 'players', icon: 'user', label: 'Gegner' },
   { id: 'analysis', icon: 'board', label: 'Analyse' },
   { id: 'repertoire', icon: 'tree', label: 'Repertoire' },
   { id: 'training', icon: 'target', label: 'Training' },

@@ -267,6 +267,15 @@ export async function openNewGame(fen?: string) {
   syncRoute();
 }
 
+/** Drops the board session when its record is gone, so nothing is written back to it. */
+export function closeSession(id: number) {
+  if (state.session.gameId !== id) return;
+  clearTimeout(autoTimer);
+  state.session = freshSession();
+  syncRoute();
+  bump();
+}
+
 export async function openPgn(pgn: string) {
   if (!(await leaveOk())) return;
   const game = parseGame(pgn);

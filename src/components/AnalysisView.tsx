@@ -19,7 +19,8 @@ import { findOpening } from '../lib/openings';
 import { analyzeGame, CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
 import { NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
-import { addLines, sideName } from '../lib/repertoire';
+import { addLines, DEFAULT_REP, repName, repsOf, sideName, targetRep, type Side } from '../lib/repertoire';
+import { RepPick } from './RepPick';
 import { noteFor } from '../lib/notes';
 import { normalizeDate } from '../lib/meta';
 import { MiniBoard, PositionNote } from './NotesView';
@@ -74,7 +75,7 @@ function u(): number {
 }
 
 export function AnalysisView() {
-  const { session: s, settings } = useStore();
+  const { session: s, settings, reps } = useStore();
   const [tab, setTab] = useState<Tab>('moves');
   const phone = useMedia('(max-width: 900px)');
   // On a phone the engine lines sit between the board and the notation, so they start out folded
@@ -122,6 +123,7 @@ export function AnalysisView() {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [editor, setEditor] = useState(false);
   const [orep, setOrep] = useState(false);
+  const [repPick, setRepPick] = useState<{ side: Side; sans: string[] } | null>(null);
   // "Drohung": the engine analyses the position with the other side to move instead of the real one.
   const [threat, setThreat] = useState(false);
   // Autoplay steps down the main line of the current position on its own.
@@ -201,10 +203,19 @@ export function AnalysisView() {
     while (x.parent && x.parent.children[0] === x) x = x.parent;
     return x;
   };
-  const toRep = async (side: 'w' | 'b') => {
+  /** Takes the line up to the current move into one of the colour's repertoires. */
+  const putRep = async (id: number, sans: string[]) => {
+    const n = await addLines(id, [sans]);
+    const m = reps.find(r => r.id === id);
+    const where = m && repName(m) !== DEFAULT_REP ? `Repertoire „${repName(m)}“` : `${sideName(m?.rep ?? 'w')}-Repertoire`;
+    toast(n ? `${n} ${n === 1 ? 'Zug' : 'Züge'} ins ${where} übernommen.` : 'Diese Variante steht schon im Repertoire.');
+  };
+  const toRep = async (side: Side) => {
     const sans = pathTo(state.session.cur).map(n => stripSan(n.san));
-    const n = await addLines(side, [sans]);
-    toast(n ? `${n} ${n === 1 ? 'Zug' : 'Züge'} ins ${sideName(side)}-Repertoire übernommen.` : 'Diese Variante steht schon im Repertoire.');
+    const id = await targetRep(side);
+    // Several repertoires for that colour – the line waits until the user has chosen one.
+    if (id == null) setRepPick({ side, sans });
+    else await putRep(id, sans);
   };
   const walk = (n: Node, f: (x: Node) => void) => { f(n); n.children.forEach(ch => walk(ch, f)); };
   /** Takes the engine/bot mark off every variation of the game – they count as the owner's again. */
@@ -538,8 +549,8 @@ export function AnalysisView() {
   const menuItems = (
     <>
       <button onClick={() => setEditHeaders(true)}>Partiedaten bearbeiten</button>
-      {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire</button>}
-      {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire</button>}
+      {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire{repsOf('w', reps).length > 1 ? ' …' : ''}</button>}
+      {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire{repsOf('b', reps).length > 1 ? ' …' : ''}</button>}
       <button onClick={() => setOrep(true)}>Eröffnungsreport zur Stellung …</button>
       <button onClick={() => { setFilter({ ...emptyFilter(), fen: cur.fen }); setView('db'); }}>Partien mit dieser Stellung suchen</button>
       <button onClick={() => ownAllVariations()}>Alle Varianten als eigene markieren</button>
@@ -554,6 +565,14 @@ export function AnalysisView() {
     </>
   );
   const unsaved = s.dirty && s.gameId == null && !s.rep;
+  // Something is on the board – then "Neu" clears it for a game to be entered from scratch.
+  const canNew = s.gameId != null || !!s.rep || root.children.length > 0;
+  // Which repertoire is on the board, so its name is in the title with several of them.
+  const repHead = (() => {
+    if (!s.rep) return '';
+    const m = reps.find(r => r.id === s.gameId);
+    return `Repertoire ${sideName(s.rep)}${m && repName(m) !== DEFAULT_REP ? ` · ${repName(m)}` : ''}`;
+  })();
   const hasAnnot = !!(cur.comment || cur.pre || cur.botComment !== undefined || cur.nags?.length || cur.shapes?.length);
   const showAnnot = !phone || annotOpen || hasAnnot;
 
@@ -612,12 +631,13 @@ export function AnalysisView() {
       <div className="side-col">
         {!phone && <div className="card game-head">
           <div className="gh-main">
-            <div className="gh-title ellip">{s.rep ? `Repertoire ${sideName(s.rep)}` : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
+            <div className="gh-title ellip">{s.rep ? repHead : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
             <div className="muted ellip">
               {s.rep ? (s.dirty ? 'wird gespeichert …' : 'Züge am Brett eingeben – wird automatisch gespeichert')
                 : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, eco, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
             </div>
           </div>
+          {canNew && <button className="btn" onClick={() => openNewGame()} title="Neue Partie eingeben – leeres Brett">Neu</button>}
           <button className="btn primary" onClick={() => saveSession()} disabled={!s.dirty && s.gameId != null}>Speichern</button>
           <details className="menu">
             <summary className="btn">⋯</summary>
@@ -775,12 +795,13 @@ export function AnalysisView() {
             <div className="sheet-grip" />
             <div className="ana-sheet-head">
               <div className="gh-main">
-                <div className="gh-title ellip">{s.rep ? `Repertoire ${sideName(s.rep)}` : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
+                <div className="gh-title ellip">{s.rep ? repHead : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
                 <div className="muted ellip">
                   {s.rep ? (s.dirty ? 'wird gespeichert …' : 'wird automatisch gespeichert')
                     : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, eco, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
                 </div>
               </div>
+              {canNew && <button className="btn" onClick={() => openNewGame()}>Neu</button>}
               {(s.gameId == null || s.dirty) && !s.rep && <button className="btn primary" onClick={() => saveSession()} disabled={!s.dirty && s.gameId != null}>Speichern</button>}
             </div>
             <div className="ana-sheet-list">{menuItems}</div>
@@ -804,6 +825,10 @@ export function AnalysisView() {
       {pasteOpen && <PasteDialog onClose={() => setPasteOpen(false)} />}
       {editor && <BoardEditor fen={cur.fen} onClose={() => setEditor(false)} />}
       {orep && <OpeningReport fen={cur.fen} fens={fens} standard={standard} onClose={() => setOrep(false)} onLine={playLine} />}
+      {repPick && (
+        <RepPick side={repPick.side} lead="Die Variante vom Brett kommt in das Repertoire, das du hier wählst."
+          onPick={id => { const x = repPick; setRepPick(null); putRep(id, x.sans); }} onClose={() => setRepPick(null)} />
+      )}
     </div>
   );
 }

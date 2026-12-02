@@ -9,8 +9,8 @@ import type { Report } from '../lib/report';
 import { buildCards, buildQueue, Card, Grade, NEW_PER_DAY, review } from '../lib/training';
 import { loadGames, mySide, openGame, setView, startBackground, useStore } from '../lib/store';
 import { useBackClose } from '../lib/route';
-import { OpeningSession, useRepertoire } from './RepertoireView';
-import type { OpeningCard } from '../lib/repertoire';
+import { OpeningSession, useRepertoires, type RepDeck } from './RepertoireView';
+import { DEFAULT_REP, sideName, type OpeningCard } from '../lib/repertoire';
 import { PoolSwitch } from './PoolSwitch';
 
 /** Loads all reports and builds the training cards from them. */
@@ -39,18 +39,18 @@ export function TrainingView() {
   const { cards } = useCards();
   const [session, setSession] = useState<Card[] | null>(null);
 
-  const repW = useRepertoire('w'), repB = useRepertoire('b');
-  const [opening, setOpening] = useState<{ id: number; cards: OpeningCard[] } | null>(null);
+  const { list: decks } = useRepertoires();
+  const [opening, setOpening] = useState<{ id: number; label: string; cards: OpeningCard[] } | null>(null);
   // A running session takes over the whole view, so going back ends it instead of leaving training.
   useBackClose(!!opening, () => setOpening(null));
   useBackClose(!!session, () => setSession(null));
-  if (opening) return <OpeningSession repId={opening.id} cards={opening.cards} onDone={async () => { await loadGames(); setOpening(null); }} />;
+  if (opening) return <OpeningSession repId={opening.id} label={opening.label} cards={opening.cards} onDone={async () => { await loadGames(); setOpening(null); }} />;
   if (session) return <Session cards={session} onDone={() => setSession(null)} />;
-  const openingDeck = (label: string, r: ReturnType<typeof useRepertoire>) => (
-    <div className="kpi">
-      <small>{label}</small><b>{r.queue.queue.length}</b>
+  const openingDeck = (r: RepDeck) => (
+    <div className="kpi" key={r.id}>
+      <small>{r.name === DEFAULT_REP ? `Repertoire ${sideName(r.side)}` : `${sideName(r.side)}: ${r.name}`}</small><b>{r.queue.queue.length}</b>
       <span className="muted small">{r.queue.due.length} Wiederholungen, {r.queue.queue.length - r.queue.due.length} neu · {r.queue.learned}/{r.queue.total} gelernt</span>
-      <span><button className="btn small" disabled={!r.queue.queue.length || !r.meta} onClick={() => setOpening({ id: r.meta!.id!, cards: r.queue.queue })}>Starten</button></span>
+      <span><button className="btn small" disabled={!r.queue.queue.length} onClick={() => setOpening({ id: r.id, label: r.name, cards: r.queue.queue })}>Starten</button></span>
     </div>
   );
 
@@ -62,8 +62,8 @@ export function TrainingView() {
     <div className="view training">
       <div className="toolbar"><h1>Training</h1><span className="grow" /><PoolSwitch /></div>
       <h3>Eröffnungen</h3>
-      {repW.queue.total + repB.queue.total > 0 ? (
-        <div className="kpis">{openingDeck('Repertoire Weiß', repW)}{openingDeck('Repertoire Schwarz', repB)}</div>
+      {decks.some(r => r.queue.total > 0) ? (
+        <div className="kpis">{decks.map(openingDeck)}</div>
       ) : (
         <p className="muted">Noch kein Repertoire angelegt. <span className="link" onClick={() => setView('repertoire')}>Zum Repertoire</span></p>
       )}

@@ -1,45 +1,138 @@
-// Opening repertoire. Each colour's repertoire is stored as one PGN tree in the games table (flag `rep`),
-// so it is edited on the normal analysis board and travels through sync and backups like any game.
+// Opening repertoire. A repertoire is one PGN tree in the games table (the flag `rep` holds its
+// colour), so it is edited on the normal analysis board and travels through sync and backups like any
+// game. A colour can have several of them – one per opening, e.g. "London" and "Damengambit". The one
+// every older version wrote keeps its fixed uid `repertoire-w` / `repertoire-b` and is listed first;
+// further ones get a uid of their own and carry their name in the PGN's `Event` header.
 // Statistics from the owner's games are keyed by move sequence (no transposition detection).
-import { addGames, db, GameMeta, shardOf, updateGame } from './db';
+import { addGames, db, deleteGames, GameMeta, shardOf, updateGame } from './db';
 import { metaFromPgn } from './meta';
 import { parseGame, serializeGame } from './pgn';
 import { addMove, deleteNode, Game, newGame, Node, START_FEN, stripSan } from './tree';
 import { newState, ReviewState } from './training';
-import { loadGames, mySide, state } from './store';
+import { closeSession, loadGames, mySide, state } from './store';
 
 export type Side = 'w' | 'b';
 export const sideName = (s: Side) => (s === 'w' ? 'Weiß' : 'Schwarz');
 
-function emptyRepPgn(side: Side): string {
+/** What the repertoire a colour starts out with is called – it carries no name of its own. */
+export const DEFAULT_REP = 'Standard';
+
+/** The name of a repertoire record, as the user sees it. */
+export const repName = (m: GameMeta): string => {
+  const e = (m.event || '').trim();
+  return !e || e === 'Repertoire' ? DEFAULT_REP : e;
+};
+
+/** The record with the fixed uid: the repertoire of that colour that has always been there. */
+export const isDefaultRep = (m: GameMeta) => m.uid === `repertoire-${m.rep}`;
+
+/** Every repertoire of one colour: the long-standing one first, the rest by name. */
+export const repsOf = (side: Side, reps: GameMeta[] = state.reps): GameMeta[] =>
+  reps.filter(r => r.rep === side).sort((a, b) =>
+    (isDefaultRep(b) ? 1 : 0) - (isDefaultRep(a) ? 1 : 0) || repName(a).localeCompare(repName(b), 'de'));
+
+function emptyRepPgn(side: Side, name = ''): string {
   const g = newGame();
-  g.headers = { Event: 'Repertoire', Site: '?', Date: '????.??.??', Round: '?', White: `Repertoire ${sideName(side)}`, Black: '?', Result: '*' };
+  g.headers = {
+    Event: name || 'Repertoire', Site: '?', Date: '????.??.??', Round: '?',
+    White: `Repertoire ${sideName(side)}${name ? ` – ${name}` : ''}`, Black: '?', Result: '*',
+  };
   return serializeGame(g);
 }
 
-/** Returns the repertoire record for a colour, creating it on first use. */
+/** Returns the colour's long-standing repertoire record, creating it on first use. */
 export async function ensureRep(side: Side): Promise<number> {
-  const have = state.reps.find(r => r.rep === side);
+  const have = state.reps.find(r => r.rep === side && isDefaultRep(r)) ?? state.reps.find(r => r.rep === side);
   if (have) return have.id!;
   const pgn = emptyRepPgn(side);
   const uid = `repertoire-${side}`; // fixed, so two devices end up with the same record
   const meta: GameMeta = { ...metaFromPgn(pgn, 'Repertoire'), uid, hash: uid, shard: shardOf(uid), rep: side };
   await addGames([{ meta, pgn }]);
   await loadGames();
-  return state.reps.find(r => r.rep === side)!.id!;
+  return state.reps.find(r => r.uid === uid)!.id!;
 }
 
-export async function loadRep(side: Side): Promise<{ id: number; game: Game } | null> {
-  const meta = state.reps.find(r => r.rep === side);
+/** A further repertoire for a colour, under a name of its own. Returns its record id. */
+export async function createRep(side: Side, name: string): Promise<number> {
+  const label = name.trim() || 'Neues Repertoire';
+  // The colour's first one keeps the fixed uid, so it stays the record older versions know.
+  if (!repsOf(side).length) {
+    const id = await ensureRep(side);
+    await renameRep(id, label);
+    return id;
+  }
+  const uid = `repertoire-${side}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const pgn = emptyRepPgn(side, label);
+  const meta: GameMeta = { ...metaFromPgn(pgn, 'Repertoire'), uid, hash: uid, shard: shardOf(uid), rep: side };
+  await addGames([{ meta, pgn }]);
+  await loadGames();
+  return state.reps.find(r => r.uid === uid)!.id!;
+}
+
+/** Renames a repertoire. The name sits in the PGN, so it travels with the record. */
+export async function renameRep(id: number, name: string): Promise<void> {
+  const rep = await loadRepById(id);
+  const side = state.reps.find(r => r.id === id)?.rep as Side | undefined;
+  if (!rep || !side) return;
+  const label = name.trim();
+  rep.game.headers.Event = label || 'Repertoire';
+  rep.game.headers.White = `Repertoire ${sideName(side)}${label ? ` – ${label}` : ''}`;
+  await saveRep(id, rep.game);
+}
+
+/** Deletes a repertoire with everything in it (a tombstone, like any deleted game). */
+export async function deleteRep(id: number): Promise<void> {
+  closeSession(id);
+  await deleteGames([id]);
+  await loadGames();
+}
+
+export async function loadRepById(id: number): Promise<{ id: number; game: Game } | null> {
+  const meta = state.reps.find(r => r.id === id);
   if (!meta) return null;
-  const row = await db.pgns.get(meta.id!);
-  return { id: meta.id!, game: parseGame(row?.pgn ?? emptyRepPgn(side)) };
+  const row = await db.pgns.get(id);
+  return { id, game: parseGame(row?.pgn ?? emptyRepPgn(meta.rep as Side)) };
 }
 
-/** Merges move sequences into the repertoire tree and saves it. Returns the number of moves that were new. */
-export async function addLines(side: Side, lines: string[][]): Promise<number> {
-  const id = await ensureRep(side);
-  const rep = (await loadRep(side))!;
+/** The colour's first repertoire – what is meant where no particular one was chosen. */
+export async function loadRep(side: Side): Promise<{ id: number; game: Game } | null> {
+  const meta = repsOf(side)[0];
+  return meta ? loadRepById(meta.id!) : null;
+}
+
+/** Every repertoire of one colour, with its record. */
+export async function loadReps(side: Side): Promise<{ meta: GameMeta; game: Game }[]> {
+  const out: { meta: GameMeta; game: Game }[] = [];
+  for (const meta of repsOf(side)) {
+    const r = await loadRepById(meta.id!);
+    if (r) out.push({ meta, game: r.game });
+  }
+  return out;
+}
+
+/**
+ * Where a one-click "take it over" goes: the colour's only repertoire, newly created when it has none
+ * at all – and `null` when there are several, so the user has to pick one.
+ */
+export async function targetRep(side: Side): Promise<number | null> {
+  const list = repsOf(side);
+  if (!list.length) return ensureRep(side);
+  return list.length === 1 ? list[0].id! : null;
+}
+
+async function saveRep(id: number, game: Game): Promise<void> {
+  const pgn = serializeGame(game);
+  const { white, black, event, moves, plies, eco, opening } = metaFromPgn(pgn, 'Repertoire');
+  await updateGame(id, { white, black, event, moves, plies, eco, opening }, pgn);
+  // an open board session of this repertoire must not overwrite the change with its older tree
+  if (state.session.gameId === id) { state.session.game = game; state.session.cur = game.root; state.session.dirty = false; }
+  await loadGames();
+}
+
+/** Merges move sequences into one repertoire tree and saves it. Returns the number of moves that were new. */
+export async function addLines(id: number, lines: string[][]): Promise<number> {
+  const rep = await loadRepById(id);
+  if (!rep) return 0;
   let added = 0;
   for (const sans of lines) {
     let n = rep.game.root;
@@ -51,30 +144,38 @@ export async function addLines(side: Side, lines: string[][]): Promise<number> {
       n = next;
     }
   }
-  if (added) {
-    const pgn = serializeGame(rep.game);
-    const { white, black, event, moves, plies, eco, opening } = metaFromPgn(pgn, 'Repertoire');
-    await updateGame(id, { white, black, event, moves, plies, eco, opening }, pgn);
-    // an open board session of this repertoire must not overwrite the merge with its older tree
-    if (state.session.gameId === id) { state.session.game = rep.game; state.session.cur = rep.game.root; state.session.dirty = false; }
-    await loadGames();
-  }
+  if (added) await saveRep(id, rep.game);
   return added;
 }
 
 /** Removes the move at the end of `path` together with everything after it. */
-export async function removeLine(side: Side, path: string[]): Promise<boolean> {
-  const rep = await loadRep(side);
+export async function removeLine(id: number, path: string[]): Promise<boolean> {
+  const rep = await loadRepById(id);
   if (!rep || !path.length) return false;
   let n = rep.game.root;
   for (const san of path) { const c = n.children.find(ch => stripSan(ch.san) === san); if (!c) return false; n = c; }
   deleteNode(n);
-  const pgn = serializeGame(rep.game);
-  const { white, black, event, moves, plies, eco, opening } = metaFromPgn(pgn, 'Repertoire');
-  await updateGame(rep.id, { white, black, event, moves, plies, eco, opening }, pgn);
-  if (state.session.gameId === rep.id) { state.session.game = rep.game; state.session.cur = rep.game.root; state.session.dirty = false; }
-  await loadGames();
+  await saveRep(id, rep.game);
   return true;
+}
+
+/**
+ * Several repertoire trees of one colour as a single tree, for everything that asks "does my
+ * repertoire answer this?" – the preparation and the suggestions. The trees are copied into a fresh
+ * one, so the records stay untouched.
+ */
+export function mergeRoots(roots: Node[]): Node | null {
+  const filled = roots.filter(r => r.children.length);
+  if (filled.length < 2) return filled[0] ?? null;
+  const g = newGame();
+  const copy = (src: Node, dst: Node) => {
+    for (const c of src.children) {
+      const n = addMove(dst, stripSan(c.san));
+      if (n) copy(c, n);
+    }
+  };
+  for (const r of filled) copy(r, g.root);
+  return g.root;
 }
 
 const mine = (ply: number, side: Side) => (ply % 2 === 0) === (side === 'w'); // ply = number of moves already played
@@ -110,14 +211,17 @@ function has(root: Node, sans: string[]): boolean {
 
 export interface Suggestion { sans: string[]; games: number }
 
-/** Lines the owner actually plays: their most frequent move in each position, against every reply seen often enough. */
-export function suggestions(stats: Stats, side: Side, min: number, root: Node, maxPly = 20): Suggestion[] {
+/**
+ * Lines the owner actually plays: their most frequent move in each position, against every reply seen
+ * often enough. A line one of the colour's repertoires (`roots`) already holds is left out.
+ */
+export function suggestions(stats: Stats, side: Side, min: number, roots: Node[], maxPly = 20): Suggestion[] {
   const out: Suggestion[] = [];
   const emit = (sans: string[], games: number) => {
     let end = sans.length;
     if (end && !mine(end - 1, side)) end--; // a line ends with the owner's move
     const line = sans.slice(0, end);
-    if (line.length && !has(root, line)) out.push({ sans: line, games });
+    if (line.length && !roots.some(r => has(r, line))) out.push({ sans: line, games });
   };
   const walk = (sans: string[], games: number) => {
     const next = stats.get(sans.join(' '));
