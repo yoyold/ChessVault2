@@ -32,7 +32,7 @@ const NAV: NavEntry[] = [
 const PHONE_BAR: View[] = ['home', 'db', 'analysis', 'training'];
 
 export function App() {
-  const { view, toast, sync, games, bg } = useStore();
+  const { view, toast, sync, games, bg, reportRun } = useStore();
   const phone = useMedia('(max-width: 900px)');
   const [sheet, setSheet] = useState(false);
   useBackClose(sheet, () => setSheet(false));
@@ -76,6 +76,13 @@ export function App() {
           <button className="bg-chip" title={`${bg.label} – klicken zum Anhalten`} onClick={() => { if (confirm('Hintergrundanalyse anhalten?')) stopBackground(); }}>
             <span className="nav-label">Analyse {bg.done}/{bg.total}</span>
             <span className="progress"><span style={{ width: `${(100 * bg.done) / bg.total}%` }} /></span>
+          </button>
+        )}
+        {/* The report of the game on the board keeps running in other views – here it stays visible. */}
+        {reportRun && (
+          <button className="bg-chip" title="Report der Partie am Brett – klicken führt zur Analyse" onClick={() => { setSheet(false); setView('analysis'); }}>
+            <span className="nav-label">Report {reportRun.done}/{reportRun.total}</span>
+            <span className="progress"><span style={{ width: `${(100 * reportRun.done) / reportRun.total}%` }} /></span>
           </button>
         )}
         {!phone && syncChip}
