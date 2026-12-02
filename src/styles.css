@@ -762,3 +762,9 @@ input.ed-fen { font-family: var(--mono); font-size: calc(11 * var(--u)); }
   /* the bar has a minimum width of its own, which would push the columns beside it off the screen */
   .players .exp-table .wdl { min-width: 0; }
 }
+
+/* ---------- several repertoires per colour ---------- */
+.rep-tabs { flex-wrap: wrap; margin-bottom: calc(10 * var(--u)); }
+.rep-pick { display: flex; flex-direction: column; gap: calc(8 * var(--u)); }
+.rep-pick > .btn { justify-content: flex-start; text-align: left; }
+.rep-pick .row input { flex: 1; }

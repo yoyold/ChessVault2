@@ -21,8 +21,10 @@ Existing users have data under these names; changing them would orphan it:
 
 ## Data model notes
 
-- Each colour's opening repertoire is one record in the games table with the flag `rep: 'w' | 'b'` (fixed uids
-  `repertoire-w` / `repertoire-b`). It is kept out of `state.games` (see `state.reps`) but syncs like a game.
+- An opening repertoire is one record in the games table with the flag `rep: 'w' | 'b'`. A colour can have several of them;
+  the long-standing one keeps the fixed uid `repertoire-w` / `repertoire-b`, further ones get a uid of their own and carry
+  their name in the PGN's `Event` header (see `repName`). They are kept out of `state.games` (see `state.reps`) but sync
+  like a game.
 - Position notes are records in the games table too (flag `note`, uid `note-<hash>`), kept in `state.notes`.
 - The position index (`src/lib/posindex.ts`, table `posidx`) is derived data: device-local, rebuilt from the
   moves, never synced or backed up.

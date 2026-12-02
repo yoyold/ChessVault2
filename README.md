@@ -10,22 +10,26 @@ The user interface is in German.
 - **Overview**: recent games, current form, rating, today's training.
 - **Database**: import from PGN files (large collections too), by pasting, or straight from **Lichess** and **Chess.com**. Duplicates are detected.
 - **Search and filters**: full-text search, White/Black (optionally ignoring colours), result, year, rating, ECO range, opening name, move sequence, number of moves, time control, tags, favourites, "with report only". Results are coloured from your own point of view.
-- **Analysis board**: live Stockfish analysis (1–5 lines), evaluation bar, entering/promoting/deleting variations, editing game details, pasting and copying PGN/FEN. Changes to a stored game are saved automatically. Autoplay (space bar) replays the game move by move, **Drohung** (D) shows what the opponent is preparing, and **Stellung aufbauen** sets up a position by hand.
+- **Analysis board**: live Stockfish analysis (1–5 lines), evaluation bar, entering/promoting/deleting variations, editing game details, pasting and copying PGN/FEN, and **Neu** for entering a game from scratch. Changes to a stored game are saved automatically. Autoplay (space bar) replays the game move by move, **Drohung** (D) shows what the opponent is preparing, and **Stellung aufbauen** sets up a position by hand.
 - **Opening report**: everything your own database knows about the position on the board – how it fares, the line it plays most often, the most successful move, who plays it, the trend over the years, model games and your own record against the database average, with your repertoire marked. Found through the position index, so transpositions count.
 - **Endgame tablebase**: with at most seven men on the board an "Endspiel" tab appears with the Syzygy verdict from Lichess – win, draw or loss, distance to mate and the DTZ counter for every legal move.
 - **Annotating**: move, position and motif symbols, text before and after a move, coloured arrows and squares (stored as `%cal`/`%csl`).
 - **Engine and bot annotations**: comments and variations from an engine or an agent (Stockfish lines, the game report, Hermes, Lichess analysis) are shown in red, apart from your own; they can be marked or unmarked by hand. Stored in PGN as `[%bot]`; a game whose `Annotator` names a bot counts as machine-annotated. A comment starting with `Stockfish:` is shown with 🐟, one starting with `Hermes:` (or another configured bot name) with 🤖.
 - **Game report**: every move is classified (great move … blunder), accuracy per side, evaluation graph with hover and click-to-jump, key moments with the better move.
 - **Background analysis**: reports for many games while you keep working.
-- **Repertoire**: one opening repertoire per colour, built from suggestions out of your own games, on the board, or by adding the current line; shows gaps (opponent moves you have no answer to).
+- **Repertoire**: opening repertoires per colour – several of them where a colour plays several openings, each under a name of its own
+  („London“, „Damengambit“). They are built from suggestions out of your own games, on the board, or by adding the current line, and each
+  shows its gaps (opponent moves it has no answer to). Taking a line over from the board or from the preparation asks which repertoire it
+  goes into.
 - **Opening trainer**: quizzes your repertoire moves on the same spaced-repetition schedule.
 - **Training**: your own mistakes and blunders as exercises, on a spaced-repetition schedule (SM-2: 1, 3, then growing days; failed ones after ten minutes).
 - **Tournaments**: your tournaments taken from the database with score, average opponent rating and performance; expandable down to the single game.
-- **Players**: every name in the database with its record and your score against it. The dossier of a player you
+- **Opponents**: every name in the database apart from your own, with its record and your score against it. The dossier of a player you
   have faced reads from your side – your score against them, by colour, your openings in those games, the shared
   tournaments, the years and the games themselves; for a player you have never met it shows that player's own
   numbers instead. Its **preparation** panel lays the lines they play over your own repertoire and marks the gaps –
-  every gap with the move you usually play in that position, ready to be taken into the repertoire with one click.
+  every gap with the move you usually play in that position, ready to be taken into one of your repertoires with one click. A line
+  answered by any repertoire of that colour counts as covered.
 - **Opening tree by position**: statistics from your own database for the current position – transpositions included – with the games that reach it. Any position can also be used as a database filter.
 - **Position notes**: text and tags attached to a position rather than a game; the note shows up in every game that reaches the position. A notes page lists and searches them.
 - **Statistics**: score by colour, opening (with accuracy), opponent strength, year, tournament, opponent and time control; rating history; errors per game; period filter; several own player names.

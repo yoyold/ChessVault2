@@ -5,7 +5,7 @@ import { findOpening } from '../lib/openings';
 import { indexState, posKey } from '../lib/posindex';
 import { nGames, resultLabel } from '../lib/filter';
 import { openingReport, scoreOf, Tally } from '../lib/openingreport';
-import { loadRep, sideName } from '../lib/repertoire';
+import { loadReps, repName, sideName } from '../lib/repertoire';
 import { Node, stripSan } from '../lib/tree';
 
 /** "12. Nf3" / "12… Nf6" for a move played at the given ply (0 = White's first move). */
@@ -39,13 +39,18 @@ export function OpeningReport({ fen, fens, standard, onClose, onLine }: {
   const ply = (parseInt(fen.split(' ')[5] || '1', 10) - 1) * 2 + (fen.split(' ')[1] === 'b' ? 1 : 0);
   const { games } = useStore();
   const rep = useMemo(() => openingReport(games, fen, myNames()), [games, fen, indexState.version]);
-  // The repertoire of the side to move is the one that answers here; it is read from its PGN.
-  const [repLine, setRepLine] = useState<{ exists: boolean; moves: string[] } | null>(null);
+  // The repertoires of the side to move are the ones that answer here; they are read from their PGN.
+  const [repLine, setRepLine] = useState<{ exists: boolean; several: boolean; hits: { name: string; moves: string[] }[] } | null>(null);
   useEffect(() => {
     let alive = true;
-    loadRep(rep.turn).then(r => { if (alive) setRepLine({ exists: !!r, moves: r ? repMoves(r.game.root, fen) : [] }); });
+    loadReps(rep.turn).then(list => {
+      if (!alive) return;
+      const hits = list.map(r => ({ name: repName(r.meta), moves: repMoves(r.game.root, fen) })).filter(h => h.moves.length);
+      setRepLine({ exists: list.length > 0, several: list.length > 1, hits });
+    });
     return () => { alive = false; };
   }, [fen, rep.turn]);
+  const inRep = (san: string) => !!repLine?.hits.some(h => h.moves.includes(san));
 
   const op = standard ? findOpening(fens) : null;
   const side = rep.turn;
@@ -127,7 +132,7 @@ export function OpeningReport({ fen, fens, standard, onClose, onLine }: {
                       <tr key={m.san} onClick={() => { onLine([m.san]); onClose(); }} title="Zug aufs Brett">
                         <td className="san">
                           {m.san}
-                          {repLine?.moves.includes(m.san) && <span className="orep-tag" title={`Steht in deinem ${turnName}-Repertoire`}>Rep</span>}
+                          {inRep(m.san) && <span className="orep-tag" title={`Steht in deinem ${turnName}-Repertoire`}>Rep</span>}
                           {rep.best?.san === m.san && <span className="orep-tag good" title={`Bestes Ergebnis für ${turnName}`}>Top</span>}
                         </td>
                         <td className="num">{m.n.toLocaleString('de')}</td>
@@ -152,8 +157,11 @@ export function OpeningReport({ fen, fens, standard, onClose, onLine }: {
                 <div>
                   <b>Dein {turnName}-Repertoire:</b>{' '}
                   {!repLine.exists ? <span className="muted">noch nicht angelegt.</span>
-                    : repLine.moves.length
-                      ? <>{repLine.moves.join(', ')}{rep.moves[0] && !repLine.moves.includes(rep.moves[0].san) && <span className="muted"> – die Datenbank spielt hier meist {rep.moves[0].san}</span>}</>
+                    : repLine.hits.length
+                      ? <>
+                          {repLine.hits.map(h => (repLine.several ? `${h.name}: ` : '') + h.moves.join(', ')).join(' · ')}
+                          {rep.moves[0] && !inRep(rep.moves[0].san) && <span className="muted"> – die Datenbank spielt hier meist {rep.moves[0].san}</span>}
+                        </>
                       : <span className="muted">deckt diese Stellung nicht ab.</span>}
                 </div>
               )}
