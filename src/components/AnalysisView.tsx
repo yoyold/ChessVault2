@@ -817,15 +817,22 @@ export function AnalysisView() {
       {menu && (
         <div className="ctx-back" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null); }}>
           <MenuPop x={menu.x} y={menu.y}>
-            {NAG_GROUPS.map(g => (
-              <React.Fragment key={g.title}>
-                <small className="nag-head">{g.title}</small>
-                {g.items.map(([nag, label]) => (
-                  <button key={nag} title={label} className={'nag' + (menu.node.nags?.includes(nag) ? ' on' : '')}
-                    onClick={e => { e.stopPropagation(); toggleNag(menu.node, nag, g.items.map(i => i[0])); }}>{NAG_SYMBOL[nag]}</button>
-                ))}
-              </React.Fragment>
-            ))}
+            {NAG_GROUPS.map((g, i) => {
+              const items = g.items.map(([nag, label]) => (
+                <button key={nag} title={label} className={'nag' + (menu.node.nags?.includes(nag) ? ' on' : '')}
+                  onClick={e => { e.stopPropagation(); toggleNag(menu.node, nag, g.items.map(x => x[0])); }}>{NAG_SYMBOL[nag]}</button>
+              ));
+              // The move symbols are what the right-click is for, so they stay open; the other groups
+              // would make a wall of symbols and fold away instead.
+              return i === 0 ? (
+                <React.Fragment key={g.title}>
+                  <small className="nag-head">{g.title}</small>
+                  <div className="nag-row">{items}</div>
+                </React.Fragment>
+              ) : (
+                <NagFold key={g.title} title={g.title} set={g.items.some(([nag]) => menu.node.nags?.includes(nag))}>{items}</NagFold>
+              );
+            })}
             <hr />
             {!isMainline(menu.node) && <button onClick={() => { promote(menu.node); s.dirty = true; s.report = null; go(menu.node); }}>Variante hochstufen</button>}
             {!isMainline(menu.node) && (() => {
@@ -846,6 +853,21 @@ export function AnalysisView() {
           onPick={id => { const x = repPick; setRepPick(null); putRep(id, x.sans); }} onClose={() => setRepPick(null)} />
       )}
     </div>
+  );
+}
+
+/**
+ * One foldable group of the symbol palette. It starts open when the move already carries one of its
+ * symbols, so nothing that is set stays hidden; after that the reader's own clicks decide, because
+ * `open` is handed over once and never changes again.
+ */
+function NagFold({ title, set, children }: { title: string; set: boolean; children: React.ReactNode }) {
+  const [open] = useState(set);
+  return (
+    <details className="nag-fold" open={open || undefined}>
+      <summary onClick={e => e.stopPropagation()}>{title}</summary>
+      <div className="nag-row">{children}</div>
+    </details>
   );
 }
 
