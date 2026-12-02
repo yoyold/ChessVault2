@@ -681,3 +681,15 @@ label.btn { display: inline-block; }
   .menu-pop button { padding: calc(11 * var(--u)) calc(12 * var(--u)); }
   .menu-pop button.nag { padding: calc(11 * var(--u)) calc(4 * var(--u)); }
 }
+
+/* ---------- Players: the index and one player's dossier ---------- */
+input.player-search { width: calc(220 * var(--u)); max-width: 100%; }
+.players .exp-table td.num { white-space: nowrap; }
+.own-tag { margin-left: calc(6 * var(--u)); padding: 0 calc(5 * var(--u)); border: 1px solid var(--line-strong); border-radius: calc(3 * var(--u)); font-size: calc(11 * var(--u)); color: var(--muted); }
+.player-meta { margin-top: calc(-6 * var(--u)); }
+.player-games-head { display: flex; align-items: center; gap: calc(10 * var(--u)); padding-bottom: calc(8 * var(--u)); }
+.player-games-head .seg button { padding-top: calc(3 * var(--u)); padding-bottom: calc(3 * var(--u)); }
+@media (max-width: 900px) {
+  /* The index keeps name, games and the bar; rating and years would push the table out of the screen. */
+  .players .hide-phone { display: none; }
+}

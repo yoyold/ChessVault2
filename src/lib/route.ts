@@ -9,11 +9,13 @@ import type { View } from './store';
 export interface Route {
   view: View;
   gameId?: number;
+  /** The player whose dossier is open; without one the players view shows its index. */
+  player?: string;
 }
 
-const VIEWS: View[] = ['home', 'db', 'analysis', 'repertoire', 'training', 'notes', 'tournaments', 'stats', 'settings'];
+const VIEWS: View[] = ['home', 'db', 'analysis', 'repertoire', 'training', 'notes', 'tournaments', 'players', 'stats', 'settings'];
 
-/** `#/db`, `#/game/42` → route; an empty or unknown hash → null. */
+/** `#/db`, `#/game/42`, `#/player/Carlsen,%20Magnus` → route; an empty or unknown hash → null. */
 export function parseRoute(hash: string): Route | null {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean);
   if (!parts.length) return null;
@@ -21,11 +23,17 @@ export function parseRoute(hash: string): Route | null {
     const id = parseInt(parts[1] ?? '', 10);
     return Number.isInteger(id) && id > 0 ? { view: 'analysis', gameId: id } : null;
   }
+  if (parts[0] === 'player') {
+    let name = '';
+    try { name = decodeURIComponent(parts.slice(1).join('/')); } catch { name = ''; }
+    return { view: 'players', player: name.trim() || undefined };
+  }
   const view = VIEWS.find(v => v === parts[0]);
   return view ? { view } : null;
 }
 
-export const routeHash = (r: Route) => (r.gameId != null ? `#/game/${r.gameId}` : `#/${r.view}`);
+export const routeHash = (r: Route) =>
+  r.gameId != null ? `#/game/${r.gameId}` : r.player ? `#/player/${encodeURIComponent(r.player)}` : `#/${r.view}`;
 
 /** Writes the route into the address bar. The same address is never stacked twice. */
 export function writeRoute(r: Route, replace = false) {
