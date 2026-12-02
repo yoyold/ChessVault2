@@ -12,11 +12,11 @@ import { BoardEditor } from './BoardEditor';
 import { OpeningReport } from './OpeningReport';
 import { DateInput, Field, Modal, useMedia, useWheelNav } from './ui';
 import { useBackClose } from '../lib/route';
-import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
+import { bump, saveSession, setSettings, startReport, state, stopReport, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
-import { engine, formatScore, Job, PV, winPct } from '../lib/engine';
+import { engine, formatScore, PV, winPct } from '../lib/engine';
 import { findOpening } from '../lib/openings';
-import { analyzeGame, CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
+import { CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
 import { NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
 import { addLines, DEFAULT_REP, repName, repsOf, sideName, targetRep, type Side } from '../lib/repertoire';
@@ -75,7 +75,7 @@ function u(): number {
 }
 
 export function AnalysisView() {
-  const { session: s, settings, reps } = useStore();
+  const { session: s, settings, reps, reportRun } = useStore();
   const [tab, setTab] = useState<Tab>('moves');
   const phone = useMedia('(max-width: 900px)');
   // On a phone the engine lines sit between the board and the notation, so they start out folded
@@ -128,8 +128,8 @@ export function AnalysisView() {
   const [threat, setThreat] = useState(false);
   // Autoplay steps down the main line of the current position on its own.
   const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
-  const ctl = useRef<{ cancelled: boolean; job?: Job } | null>(null);
+  // The report runs in the store (see `startReport`), so that leaving this view does not stop it.
+  const progress = reportRun?.session === s ? reportRun : null;
   const [engineError, setEngineError] = useState(false);
   const [shapeTick, setShapeTick] = useState(0);
   const toggleNag = (nag: number, group: number[]) => {
@@ -381,25 +381,8 @@ export function AnalysisView() {
   keys.current = { auto: toggleAuto, threat: () => { if (canThreat) setThreat(t => !t); } };
 
   // ----- Report -----
-  const runReport = async () => {
-    if (!line.length) { toast('Die Partie enthält noch keine Züge.', 'err'); return; }
-    const c = { cancelled: false } as { cancelled: boolean; job?: Job };
-    ctl.current = c;
-    setProgress({ done: 0, total: line.length + 1 });
-    setTab('report');
-    try {
-      const sess = s;
-      const rep = await analyzeGame(root.fen, line, settings.reportDepth, (done, total) => setProgress({ done, total }), c);
-      if (rep) {
-        sess.report = rep;
-        if (sess.gameId != null) await saveReport(sess.gameId, rep, root.fen.split(' ')[1] === 'w');
-        bump();
-      }
-    } catch (e: any) { toast('Analyse fehlgeschlagen: ' + e.message, 'err'); }
-    setProgress(null);
-  };
-  const cancelReport = () => { if (ctl.current) { ctl.current.cancelled = true; ctl.current.job?.cancel(); } };
-  useEffect(() => () => cancelReport(), []);
+  const runReport = () => { setTab('report'); startReport(); };
+  const cancelReport = () => stopReport();
 
   // ----- Evaluation, arrows, badge -----
   // In threat mode the engine lines belong to a position that is not on the board, so the bar keeps to
