@@ -78,6 +78,10 @@ export function AnalysisView() {
   const { session: s, settings, reps, reportRun } = useStore();
   const [tab, setTab] = useState<Tab>('moves');
   const phone = useMedia('(max-width: 900px)');
+  // Focus mode: the board alone – the panel beside it (notation, engine, tabs) and the eval bar are
+  // gone, and so is everything the engine draws on the board. It is a setting, so it survives a reload.
+  const focus = settings.focus;
+  const setFocus = (on: boolean) => setSettings({ focus: on });
   // On a phone the engine lines sit between the board and the notation, so they start out folded
   // away: the head line alone keeps the moves on screen, and one tap brings the variations back.
   const [pvOpen, setPvOpen] = useState(false);
@@ -307,7 +311,7 @@ export function AnalysisView() {
   };
 
   // The keyboard handler is bound once; the shortcuts that act on React state reach it through this ref.
-  const keys = useRef<{ auto: () => void; threat: () => void }>({ auto: () => {}, threat: () => {} });
+  const keys = useRef<{ auto: () => void; threat: () => void; esc: () => void }>({ auto: () => {}, threat: () => {}, esc: () => {} });
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
@@ -325,6 +329,9 @@ export function AnalysisView() {
       else if (e.key === ' ') keys.current.auto();
       else if (e.key === 'd') keys.current.threat();
       else if (e.key === 'e') setSettings({ engineOn: !state.settings.engineOn });
+      else if (e.key === 'z') setSettings({ focus: !state.settings.focus });
+      // Escape is answered without claiming it: a dialog on top of the board has it first.
+      else if (e.key === 'Escape') { keys.current.esc(); return; }
       else return;
       e.preventDefault();
     };
@@ -342,13 +349,14 @@ export function AnalysisView() {
   // ----- Live-Engine -----
   const gameOver = chess.isGameOver();
   // A passed move is only conceivable when the side to move is not in check.
-  const canThreat = !gameOver && !chess.isCheck() && settings.engineOn && !progress;
+  const canThreat = !focus && !gameOver && !chess.isCheck() && settings.engineOn && !progress;
   const threatOn = threat && canThreat;
   const anaFen = threatOn ? nullMoveFen(cur.fen) : cur.fen;
   useEffect(() => {
     setLines([]);
     setPeek(null);
-    if (!settings.engineOn || progress || gameOver) return;
+    // In focus mode nothing of the engine is shown – not even its arrow – so it does not run either.
+    if (!settings.engineOn || focus || progress || gameOver) return;
     let last = 0;
     let timer: any;
     const { job, done } = engine.analyze(anaFen, { depth: 26, multipv: settings.multipv }, ls => {
@@ -358,7 +366,7 @@ export function AnalysisView() {
     });
     done.catch(() => setEngineError(true));
     return () => { clearTimeout(timer); job.cancel(); };
-  }, [anaFen, settings.engineOn, settings.multipv, !!progress, gameOver]);
+  }, [anaFen, settings.engineOn, settings.multipv, focus, !!progress, gameOver]);
 
   // ----- Autoplay -----
   useEffect(() => {
@@ -378,7 +386,13 @@ export function AnalysisView() {
     if (!sess.cur.children.length) go(sess.game.root); // at the end it starts over from the beginning
     setPlaying(true);
   };
-  keys.current = { auto: toggleAuto, threat: () => { if (canThreat) setThreat(t => !t); } };
+  // A dialog, a sheet or the context menu answers Escape itself, so it may not close the mode as well.
+  const overlay = !!promo || !!menu || sheet || editHeaders || pasteOpen || editor || orep || !!repPick;
+  keys.current = {
+    auto: toggleAuto,
+    threat: () => { if (canThreat) setThreat(t => !t); },
+    esc: () => { if (focus && !overlay) setFocus(false); },
+  };
 
   // ----- Report -----
   const runReport = () => { setTab('report'); startReport(); };
@@ -546,6 +560,7 @@ export function AnalysisView() {
       <button onClick={() => stripAll('comments')}>Alle Kommentare entfernen</button>
       <button onClick={() => stripAll('variations')}>Alle Varianten entfernen</button>
       {phone && <button onClick={toggleAuto}>{playing ? 'Wiedergabe anhalten' : 'Partie abspielen'}</button>}
+      {phone && <button onClick={() => setFocus(!focus)}>{focus ? 'Fokus-Modus beenden' : 'Fokus-Modus – nur das Brett'}</button>}
       <button onClick={() => setEditor(true)}>Stellung aufbauen …</button>
       <button onClick={() => openNewGame()}>Neue Partie / leeres Brett</button>
       <button onClick={() => setPasteOpen(true)}>PGN oder FEN einfügen …</button>
@@ -566,15 +581,17 @@ export function AnalysisView() {
   const showAnnot = !phone || annotOpen || hasAnnot;
 
   return (
-    <div className="analysis" style={{ ['--board-h' as any]: boardH + 'px' }}>
+    <div className={'analysis' + (focus ? ' focus' : '')} style={{ ['--board-h' as any]: boardH + 'px' }}>
       <div className="board-col" ref={boardCol}>
-        {phone && engineCard}
+        {phone && !focus && engineCard}
         {playerBar(top)}
         <div className="board-row" ref={boardRow}>
-          <div className={'evalbar ' + s.orientation} title={formatScore(shown)}>
-            <div className="evalbar-white" style={{ height: `${whitePct}%` }} />
-            <span className={'evalbar-num ' + (whitePct >= 50 ? 'onwhite' : 'onblack')}>{formatScore(shown)}</span>
-          </div>
+          {!focus && (
+            <div className={'evalbar ' + s.orientation} title={formatScore(shown)}>
+              <div className="evalbar-white" style={{ height: `${whitePct}%` }} />
+              <span className={'evalbar-num ' + (whitePct >= 50 ? 'onwhite' : 'onblack')}>{formatScore(shown)}</span>
+            </div>
+          )}
           <div className="board-wrap">
             <Board
               fen={cur.fen} orientation={s.orientation} turn={turn} dests={dests}
@@ -614,10 +631,17 @@ export function AnalysisView() {
           >{playing ? '⏸ Pause' : '▶ Abspielen'}</button>
           <span className="grow" />
           <button className="btn" onClick={() => { s.orientation = s.orientation === 'white' ? 'black' : 'white'; bump(); }} title="Brett drehen (F)">⇅ Drehen</button>
+          <button
+            className={'btn' + (focus ? ' on' : '')}
+            onClick={() => setFocus(!focus)}
+            title={focus ? 'Fokus-Modus beenden – Notation und Engine wieder einblenden (Z oder Esc)' : 'Fokus-Modus: nur das Brett, ohne Notation, Engine und Bewertungsbalken (Z)'}
+          >⛶ Fokus</button>
         </div>}
       </div>
 
-      <div className="side-col">
+      {/* Focus mode drops the panel rather than hiding it: its tabs would go on fetching the opening
+          tree, the master games and the tablebase for every position with nobody looking. */}
+      {!focus && <div className="side-col">
         {!phone && <div className="card game-head">
           <div className="gh-main">
             <div className="gh-title ellip">{s.rep ? repHead : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
@@ -766,7 +790,7 @@ export function AnalysisView() {
           {tab === 'time' && <TimeUsage key={root.id} line={line} cur={cur} onSelect={go} />}
           {tab === 'note' && <PositionNote fen={cur.fen} />}
         </div>
-      </div>
+      </div>}
 
       {phone && (
         <div className="ana-bar">
