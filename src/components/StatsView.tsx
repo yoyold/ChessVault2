@@ -88,17 +88,19 @@ export function StatsView() {
 
   if (!games.length) return <div className="view"><div className="welcome"><h1>Statistik</h1><p className="muted">Importiere zuerst Partien, dann erscheinen hier deine Auswertungen.</p></div></div>;
 
+  // The accuracy column stays out until there is a report to fill it.
+  const hasAcc = st.accN > 0;
   const opTable = (title: string, list: [string, Agg][], color: 'white' | 'black') => (
     <div className="card pad">
       <h3>{title}</h3>
       <table className="exp-table">
-        <thead><tr><th>Eröffnung</th><th className="num">Partien</th><th>Sieg / Remis / Niederlage</th><th className="num">Score</th><th className="num" title="Durchschnittliche Genauigkeit in Partien mit Report">Gen.</th></tr></thead>
+        <thead><tr><th>Eröffnung</th><th className="num c-n">Partien</th><th className="c-bar">Sieg / Remis / Niederlage</th><th className="num c-pct">Score</th>{hasAcc && <th className="num c-pct" title="Durchschnittliche Genauigkeit in Partien mit Report">Gen.</th>}</tr></thead>
         <tbody>
           {list.map(([k, a]) => (
             <tr key={k} onClick={() => drill({ [color]: meFilter, ignoreColors: false, opening: k === 'Unbekannt' ? '' : k })}>
-              <td className="ellip">{k}</td><td className="num">{a.n}</td>
-              <td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
-              <td className="num">{(o => (o ? (o.s / o.n).toFixed(0) : ''))(st.opAcc.get((color === 'white' ? 'w' : 'b') + k))}</td>
+              <td className="ellip">{k}</td><td className="num c-n">{a.n}</td>
+              <td className="c-bar"><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num c-pct">{score(a)} %</td>
+              {hasAcc && <td className="num c-pct">{(o => (o ? (o.s / o.n).toFixed(0) : ''))(st.opAcc.get((color === 'white' ? 'w' : 'b') + k))}</td>}
             </tr>
           ))}
         </tbody>
@@ -113,8 +115,8 @@ export function StatsView() {
         <h1>Statistik</h1>
         <span className="grow" />
         <PoolSwitch />
-        <label className="muted small">Spieler</label>
-        <select value={who} onChange={e => setWho(e.target.value)}>
+        <label className="muted small hide-phone">Spieler</label>
+        <select className="who" value={who} onChange={e => setWho(e.target.value)}>
           <option value="">{own.length ? `Ich (${ownLabels.join(', ')})` : `${me} (häufigster Spieler)`}</option>
           {players.map(([n, c]) => <option key={n} value={n}>{n} ({c})</option>)}
         </select>
@@ -148,7 +150,7 @@ export function StatsView() {
           <table className="exp-table static">
             <tbody>
               {['200+ schwächer', '50–199 schwächer', 'gleich stark (±50)', '50–199 stärker', '200+ stärker'].map((l, i) => (
-                <tr key={l}><td>{l}</td><td className="num">{st.bands[i].n}</td><td><WdlBar w={st.bands[i].w} d={st.bands[i].d} b={st.bands[i].l} /></td><td className="num">{st.bands[i].n ? score(st.bands[i]) + ' %' : '–'}</td></tr>
+                <tr key={l}><td>{l}</td><td className="num c-n">{st.bands[i].n}</td><td className="c-bar"><WdlBar w={st.bands[i].w} d={st.bands[i].d} b={st.bands[i].l} /></td><td className="num c-pct">{st.bands[i].n ? score(st.bands[i]) + ' %' : '–'}</td></tr>
               ))}
             </tbody>
           </table>
@@ -158,7 +160,7 @@ export function StatsView() {
           <table className="exp-table">
             <tbody>
               {st.years.map(([k, a]) => (
-                <tr key={k} onClick={() => drill({ white: meFilter, yearFrom: k, yearTo: k })}><td>{k}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td></tr>
+                <tr key={k} onClick={() => drill({ white: meFilter, yearFrom: k, yearTo: k })}><td>{k}</td><td className="num c-n">{a.n}</td><td className="c-bar"><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num c-pct">{score(a)} %</td></tr>
               ))}
             </tbody>
           </table>
@@ -170,7 +172,7 @@ export function StatsView() {
           <table className="exp-table">
             <tbody>
               {st.events.map(([k, a]) => (
-                <tr key={k} onClick={() => drill({ q: a.name })}><td className="ellip">{a.name}</td><td className="num">{a.last.slice(0, 4)}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td></tr>
+                <tr key={k} onClick={() => drill({ q: a.name })}><td className="ellip">{a.name}</td><td className="num c-year hide-phone">{a.last.slice(0, 4)}</td><td className="num c-n">{a.n}</td><td className="c-bar"><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num c-pct">{score(a)} %</td></tr>
               ))}
             </tbody>
           </table>
@@ -183,7 +185,7 @@ export function StatsView() {
             <tbody>
               {st.opp.map(([k, a]) => (
                 <tr key={k} onClick={() => drill({ white: meFilter, black: k, ignoreColors: true })}>
-                  <td className="ellip"><span className="link" title="Dossier öffnen" onClick={e => { e.stopPropagation(); setPlayer(k); }}>{k}</span></td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
+                  <td className="ellip"><span className="link" title="Dossier öffnen" onClick={e => { e.stopPropagation(); setPlayer(k); }}>{k}</span></td><td className="num c-n">{a.n}</td><td className="c-bar"><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num c-pct">{score(a)} %</td>
                 </tr>
               ))}
             </tbody>
@@ -195,7 +197,7 @@ export function StatsView() {
             <tbody>
               {st.byTc.filter(([, a]) => a.n).map(([k, a]) => (
                 <tr key={k} onClick={() => drill({ white: meFilter, tc: k })}>
-                  <td>{k}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
+                  <td>{k}</td><td className="num c-n">{a.n}</td><td className="c-bar"><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num c-pct">{score(a)} %</td>
                 </tr>
               ))}
             </tbody>
