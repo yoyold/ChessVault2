@@ -76,8 +76,19 @@ export function DatabaseView() {
   const active = countActive(filter);
   const first = Math.max(0, Math.floor(scroll / ROW) - 8);
   const last = Math.min(rows.length, Math.ceil((scroll + height) / ROW) + 8);
-  const targets = () => (sel.size ? rows.filter(g => sel.has(g.id!)) : rows);
-  const targetLabel = sel.size ? `${sel.size} ausgewählte` : `alle ${rows.length.toLocaleString('de')} angezeigten`;
+  // A selection outlives a change of filter, so an action only ever touches the games the filter still shows.
+  // The labels count those, not the raw selection, and say plainly that an unfiltered action means the filter hits.
+  const filtering = active > 0 || !!filter.q.trim();
+  const picked = useMemo(() => rows.filter(g => sel.has(g.id!)), [rows, sel]);
+  const targets = () => (sel.size ? picked : rows);
+  const fmtN = (x: number) => x.toLocaleString('de');
+  const targetLabel = sel.size ? `${fmtN(picked.length)} ausgewählte`
+    : filtering ? `alle ${fmtN(rows.length)} Treffer` : `alle ${fmtN(rows.length)} Partien`;
+  /** Destructive actions without a selection run on the filter hits – the confirmation has to say so. */
+  const scopeNote = () => (sel.size || !filtering ? ''
+    : `
+
+Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dieser Datenbank.`);
 
   const toggle = (id: number) => { const n = new Set(sel); if (n.has(id)) n.delete(id); else n.add(id); setSel(n); };
   const clickSort = (key: SortKey | null) => { if (key) setSort(s => ({ key, dir: s.key === key ? (-s.dir as 1 | -1) : key === 'white' || key === 'black' || key === 'eco' || key === 'event' ? 1 : -1 })); };
@@ -90,7 +101,7 @@ export function DatabaseView() {
   };
   const remove = async () => {
     const t = targets();
-    if (!t.length || !confirm(`${nGames(t.length)} wirklich löschen?`)) return;
+    if (!t.length || !confirm(`${nGames(t.length)} wirklich löschen?${scopeNote()}`)) return;
     await deleteGames(t.map(g => g.id!));
     setSel(new Set());
     await loadGames();
@@ -105,7 +116,7 @@ export function DatabaseView() {
   const other: Pool = pool === 'otb' ? 'online' : 'otb';
   const move = async () => {
     const t = targets();
-    if (!t.length || !confirm(`${nGames(t.length)} in die ${other === 'online' ? 'Online' : 'OTB'}-Datenbank verschieben?`)) return;
+    if (!t.length || !confirm(`${nGames(t.length)} in die ${other === 'online' ? 'Online' : 'OTB'}-Datenbank verschieben?${scopeNote()}`)) return;
     await patchGames(t.map(g => g.id!), () => ({ online: other === 'online' }));
     setSel(new Set());
     await loadGames();
@@ -171,7 +182,7 @@ export function DatabaseView() {
       box={box} onScroll={setScroll} sort={sort} setSort={setSort} filterPanel={showFilter ? filterPanel : null}
       showFilter={showFilter} setShowFilter={setShowFilter} active={active} sheet={sheet} setSheet={setSheet}
       actions={{ analyzeBatch, tag: () => setTagOpen(true), exportPgn, move, remove, importOpen: () => setImportOpen(true) }}
-      other={other} total={games.length} pool={pool} loaded={loaded}
+      other={other} total={games.length} pool={pool} loaded={loaded} picked={picked} filtering={filtering}
       dialogs={<>
         {importOpen && <ImportDialog onClose={() => setImportOpen(false)} />}
         {tagOpen && <TagDialog ids={targets().map(g => g.id!)} onClose={() => setTagOpen(false)} />}
@@ -202,7 +213,10 @@ export function DatabaseView() {
       <div className="table card">
         <div className="trow thead">
           {COLS.map((c, i) => i === 0 ? (
-            <div key={i}><input type="checkbox" title="Alle angezeigten auswählen" checked={sel.size > 0 && sel.size >= rows.length} onChange={e => setSel(e.target.checked ? new Set(rows.map(g => g.id!)) : new Set())} /></div>
+            <div key={i}><input type="checkbox" title={filtering ? 'Alle Treffer auswählen' : 'Alle Partien auswählen'}
+              ref={el => { if (el) el.indeterminate = picked.length > 0 && picked.length < rows.length; }}
+              checked={rows.length > 0 && picked.length >= rows.length}
+              onChange={e => setSel(e.target.checked ? new Set(rows.map(g => g.id!)) : new Set())} /></div>
           ) : (
             <div key={i} className={(c.cls ?? '') + (c.key ? ' sortable' : '')} onClick={() => clickSort(c.key)}>
               {c.label}{c.key && sort.key === c.key ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
@@ -234,7 +248,12 @@ export function DatabaseView() {
       </div>
 
       <div className="statusbar">
-        <span><b>{rows.length.toLocaleString('de')}</b> von {games.length.toLocaleString('de')} {pool === 'otb' ? 'OTB' : 'Online'}-Partien{sel.size ? ` · ${sel.size} ausgewählt` : ''}</span>
+        <span>
+          <b>{fmtN(rows.length)}</b> von {fmtN(games.length)} {pool === 'otb' ? 'OTB' : 'Online'}-Partien
+          {filtering && rows.length < games.length ? <span className="muted"> (gefiltert)</span> : null}
+          {sel.size ? ` · ${fmtN(picked.length)} ausgewählt` : ''}
+          {sel.size > picked.length ? <span className="muted"> (+{fmtN(sel.size - picked.length)} außerhalb der Filter)</span> : null}
+        </span>
         <span className="grow" />
         <span className="muted small">Aktion für {targetLabel}:</span>
         <button className="btn small" onClick={analyzeBatch}>Reports erstellen</button>
@@ -295,6 +314,7 @@ interface PhoneProps {
   sheet: null | 'sort' | 'menu' | 'add'; setSheet: (s: null | 'sort' | 'menu' | 'add') => void;
   actions: { analyzeBatch: () => void; tag: () => void; exportPgn: () => void; move: () => void; remove: () => void; importOpen: () => void };
   other: Pool; total: number; pool: Pool; loaded: boolean; dialogs: React.ReactNode;
+  picked: GameMeta[]; filtering: boolean;
 }
 
 /** The game list on a phone: cards instead of a table, and a selection mode entered by a long press. */
@@ -390,9 +410,9 @@ function PhoneList(p: PhoneProps) {
       {selecting ? (
         <div className="dbp-sub sel">
           <button className="icon-btn" aria-label="Auswahl beenden" onClick={() => p.setSel(new Set())}>✕</button>
-          <b>{sel.size} ausgewählt</b>
+          <b>{p.picked.length.toLocaleString('de')} ausgewählt</b>
           <span className="grow" />
-          <button className="btn small" onClick={() => p.setSel(new Set(rows.map(g => g.id!)))}>Alle {rows.length.toLocaleString('de')}</button>
+          <button className="btn small" onClick={() => p.setSel(new Set(rows.map(g => g.id!)))}>Alle {rows.length.toLocaleString('de')} {p.filtering ? 'Treffer' : 'Partien'}</button>
         </div>
       ) : (
         <div className="dbp-sub">
@@ -433,7 +453,7 @@ function PhoneList(p: PhoneProps) {
         <button onClick={() => openNewGame()}>+ Neue Partie am Brett eingeben</button>
         <button onClick={a.importOpen}>Importieren (PGN, Lichess, Chess.com)</button>
       </>)}
-      {sheet === 'menu' && sheetBox(`Aktion für alle ${rows.length.toLocaleString('de')} angezeigten`, <>
+      {sheet === 'menu' && sheetBox(`Aktion für alle ${rows.length.toLocaleString('de')} ${p.filtering ? 'Treffer' : 'Partien'}`, <>
         <button onClick={() => p.setSel(new Set(rows.map(g => g.id!)))}>Alle auswählen …</button>
         <button onClick={a.analyzeBatch}>Reports erstellen</button>
         <button onClick={a.exportPgn}>Als PGN exportieren</button>
