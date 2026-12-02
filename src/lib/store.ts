@@ -53,6 +53,13 @@ export interface Session {
 
 export interface SyncStatus { state: 'off' | 'idle' | 'busy' | 'error'; msg: string; last: number }
 
+/**
+ * A report being computed for the game on the board. It lives in the store rather than in the
+ * analysis view, so that leaving the view does not throw the run away; `session` is the session it
+ * belongs to, which is how the view tells a run of its own game from one of another.
+ */
+export interface ReportRun { done: number; total: number; session: Session }
+
 export type Pool = 'otb' | 'online';
 
 interface State {
@@ -71,6 +78,7 @@ interface State {
   toast: { msg: string; kind: 'ok' | 'err' } | null;
   // `done` counts the games that are finished, `frac` (0–1) the whole run including the game in progress.
   bg: { done: number; total: number; label: string; frac: number } | null;
+  reportRun: ReportRun | null;
 }
 
 const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, scale: 1.3, bots: DEFAULT_BOTS };
@@ -87,7 +95,7 @@ function freshSession(): Session {
 
 export const state: State = {
   view: 'home', player: null, pool: 'otb', allGames: [], games: [], reps: [], notes: [], loaded: false, settings: loadSettings(), filter: emptyFilter(),
-  session: freshSession(), sync: { state: getSyncConfig() ? 'idle' : 'off', msg: '', last: 0 }, toast: null, bg: null,
+  session: freshSession(), sync: { state: getSyncConfig() ? 'idle' : 'off', msg: '', last: 0 }, toast: null, bg: null, reportRun: null,
 };
 
 let version = 0;
@@ -231,11 +239,17 @@ export function reportMatches(report: Report | null | undefined, game: Game): Re
   return report;
 }
 
-/** Before the session is replaced: stored games are saved automatically, a new unsaved game asks. */
+/**
+ * Before the session is replaced: a running report is lost with the game it belongs to, so it asks
+ * first; stored games are saved automatically, a new unsaved game asks as well.
+ */
 async function leaveOk(): Promise<boolean> {
   const s = state.session;
-  if (s.gameId != null) { await flushSession(); return true; }
-  return !(s.dirty && s.game.root.children.length) || confirm('Die neue Partie ist noch nicht gespeichert. Änderungen verwerfen?');
+  if (state.reportRun && !confirm('Für diese Partie läuft noch ein Report. Beim Wechsel wird er abgebrochen. Trotzdem fortfahren?')) return false;
+  if (s.gameId == null && s.dirty && s.game.root.children.length && !confirm('Die neue Partie ist noch nicht gespeichert. Änderungen verwerfen?')) return false;
+  stopReport();
+  if (s.gameId != null) await flushSession();
+  return true;
 }
 
 export async function openGame(id: number, ply?: number, path?: string[]) {
@@ -253,6 +267,9 @@ export async function openGame(id: number, ply?: number, path?: string[]) {
     gameId: id, game, cur, report: reportMatches(rep, game), dirty: false, rep: meta?.rep,
     orientation: meta?.rep ? (meta.rep === 'b' ? 'black' : 'white') : meta && mySide(meta) === 'b' ? 'black' : 'white',
   };
+  // Opening the same game again (a jump to one of its plies) rebuilds the session; a report running
+  // for it follows along instead of looking as though it had been thrown away.
+  if (state.reportRun && state.reportRun.session.gameId === id) state.reportRun = { ...state.reportRun, session: state.session };
   state.view = 'analysis';
   bump();
   syncRoute();
@@ -271,6 +288,7 @@ export async function openNewGame(fen?: string) {
 /** Drops the board session when its record is gone, so nothing is written back to it. */
 export function closeSession(id: number) {
   if (state.session.gameId !== id) return;
+  stopReport();
   clearTimeout(autoTimer);
   state.session = freshSession();
   syncRoute();
@@ -343,6 +361,7 @@ export function mySide(g: { white: string; black: string }, names = myNames()): 
 const bgCtl: { cancelled: boolean; job?: Job } = { cancelled: false };
 export async function startBackground(ids: number[]) {
   if (state.bg) { toast('Es läuft bereits eine Hintergrundanalyse.', 'err'); return; }
+  if (state.reportRun) { toast('Für die Partie am Brett läuft gerade ein Report.', 'err'); return; }
   if (!ids.length) { toast('Alle diese Partien haben bereits einen Report.'); return; }
   bgCtl.cancelled = false;
   // The share of the run that is behind us. Kept here so it never runs backwards, whatever the
@@ -383,6 +402,48 @@ export async function startBackground(ids: number[]) {
   bump();
 }
 export function stopBackground() { bgCtl.cancelled = true; bgCtl.job?.cancel(); }
+
+// ---------- Report of the game on the board ----------
+// Runs here and not in the analysis view: the user can look at other views while Stockfish works
+// and comes back to a report that has kept running. Only one engine run at a time – the background
+// analysis uses the same worker.
+// Every run carries its own controller, so a cancelled one cannot touch the run started after it.
+let repCtl: { cancelled: boolean; job?: Job } | null = null;
+export async function startReport() {
+  const s = state.session;
+  const line = mainline(s.game.root);
+  if (!line.length) { toast('Die Partie enthält noch keine Züge.', 'err'); return; }
+  if (state.reportRun) { toast('Es läuft bereits ein Report.', 'err'); return; }
+  if (state.bg) { toast('Es läuft gerade eine Hintergrundanalyse.', 'err'); return; }
+  const c = { cancelled: false } as { cancelled: boolean; job?: Job };
+  repCtl = c;
+  state.reportRun = { done: 0, total: line.length + 1, session: s };
+  bump();
+  try {
+    const rep = await analyzeGame(s.game.root.fen, line, state.settings.reportDepth, (done, total) => {
+      if (repCtl === c && state.reportRun) { state.reportRun = { ...state.reportRun, done, total }; bump(); }
+    }, c);
+    if (rep) {
+      // The session may have been rebuilt for the same game while the engine worked (see openGame).
+      const board = state.session === s || (s.gameId != null && state.session.gameId === s.gameId) ? state.session : s;
+      board.report = rep;
+      if (s.gameId != null) await saveReport(s.gameId, rep, s.game.root.fen.split(' ')[1] === 'w');
+      // The analysis view shows the finished report itself; anywhere else it would arrive unannounced.
+      if (state.view !== 'analysis' || board !== state.session) toast('Report fertig.');
+    }
+  } catch (e: any) { toast('Analyse fehlgeschlagen: ' + e.message, 'err'); }
+  if (repCtl === c) { repCtl = null; state.reportRun = null; }
+  bump();
+}
+/** Stops a running report; the engine job it waits on is cancelled with it. */
+export function stopReport() {
+  if (!repCtl) return;
+  repCtl.cancelled = true;
+  repCtl.job?.cancel();
+  repCtl = null;
+  state.reportRun = null;
+  bump();
+}
 
 // ---------- Sync ----------
 let syncTimer: any;
@@ -429,6 +490,9 @@ function applyLook() {
 
 export async function initApp() {
   applyLook();
+  // Closing or reloading the tab takes a running report with it – the only thing worth holding the
+  // page open for, so nothing else asks here.
+  window.addEventListener('beforeunload', e => { if (state.reportRun) { e.preventDefault(); e.returnValue = ''; } });
   onIndexChange(() => bump());
   const initial = parseRoute(location.hash);
   await loadGames();
