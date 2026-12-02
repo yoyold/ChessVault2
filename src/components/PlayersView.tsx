@@ -1,9 +1,12 @@
 import { useMemo, useState } from 'react';
 import type { GameMeta } from '../lib/db';
 import { nameKey } from '../lib/meta';
-import { dossier, playerIndex, scoreOf, type Tally } from '../lib/players';
+import { dossier, playerIndex, scoreOf, type Dossier, type Tally } from '../lib/players';
+import { prepare, type PrepLine, type PrepSide } from '../lib/prep';
+import { addLines, ensureRep, prefixStats, sideName, type Side } from '../lib/repertoire';
 import { nGames, resultLabel } from '../lib/filter';
-import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, useStore, type Filter } from '../lib/store';
+import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, toast, useStore, type Filter } from '../lib/store';
+import { lineText, useRepertoire } from './RepertoireView';
 import { PoolSwitch } from './PoolSwitch';
 import { RatingChart, WdlBar } from './ui';
 
@@ -85,8 +88,7 @@ function PlayerIndex() {
 function PlayerDossier({ name }: { name: string }) {
   const { games, settings } = useStore();
   const d = useMemo(() => dossier(games, name, myNames().map(nameKey)), [games, name, settings.me]);
-  const [tab, setTab] = useState<'all' | 'vs'>('all');
-  const [limit, setLimit] = useState(PAGE);
+  const [panel, setPanel] = useState<'info' | 'prep'>('info');
   // The name filter of the database takes alternatives separated by semicolons, so a drill-down keeps
   // every spelling of the name – otherwise the games written differently drop out.
   const filterName = d.spellings.join('; ') || d.name;
@@ -108,7 +110,6 @@ function PlayerDossier({ name }: { name: string }) {
     </div>
   );
 
-  const list = tab === 'vs' && d.vs ? d.vs.games : d.games;
   const sub = d.spellings.slice(1);
 
   return (
@@ -143,6 +144,27 @@ function PlayerDossier({ name }: { name: string }) {
         )}
       </div>
 
+      {!d.own && (
+        <div className="seg prep-switch">
+          <button className={panel === 'info' ? 'on' : ''} onClick={() => setPanel('info')}>Überblick</button>
+          <button className={panel === 'prep' ? 'on' : ''} onClick={() => setPanel('prep')}>Vorbereitung</button>
+        </div>
+      )}
+
+      {panel === 'prep' && !d.own
+        ? <Preparation d={d} filterName={filterName} />
+        : <Overview d={d} filterName={filterName} />}
+    </div>
+  );
+}
+
+/** The dossier's first panel: rating, openings, tournaments, years and the games themselves. */
+function Overview({ d, filterName }: { d: Dossier; filterName: string }) {
+  const [tab, setTab] = useState<'all' | 'vs'>('all');
+  const [limit, setLimit] = useState(PAGE);
+  const list = tab === 'vs' && d.vs ? d.vs.games : d.games;
+  return (
+    <>
       {d.curve.length > 2 && <div className="card pad"><h3>Elo-Verlauf</h3><RatingChart pts={d.curve} /></div>}
 
       <div className="grid2">
@@ -200,6 +222,101 @@ function PlayerDossier({ name }: { name: string }) {
           <div className="pad"><button className="btn small" onClick={() => setLimit(limit + 4 * PAGE)}>Weitere {Math.min(4 * PAGE, list.length - limit)} anzeigen</button></div>
         )}
       </div>
+    </>
+  );
+}
+
+/**
+ * Preparing against this player: the lines they play with either colour, laid over the owner's
+ * repertoire. A line the repertoire has no answer to is a gap – with the move the owner played in
+ * that position before, ready to be taken over.
+ */
+function Preparation({ d, filterName }: { d: Dossier; filterName: string }) {
+  const { games, settings } = useStore();
+  const [min, setMin] = useState(1);
+  const white = useRepertoire('w');
+  const black = useRepertoire('b');
+  const mine = useMemo(() => ({ w: prefixStats(games, 'w'), b: prefixStats(games, 'b') }), [games, settings.me]);
+  const prep = useMemo(() => [
+    prepare({ games: d.games, key: d.key, side: 'w', rep: black.game?.root ?? null, mine: mine.b, min }),
+    prepare({ games: d.games, key: d.key, side: 'b', rep: white.game?.root ?? null, mine: mine.w, min }),
+  ], [d, black.game, white.game, mine, min]);
+
+  if (white.loading || black.loading) return <div className="muted pad">Lade Repertoire …</div>;
+  return (
+    <>
+      <div className="row prep-bar">
+        <span className="muted small">Was {d.name} spielt, gegen dein Repertoire gehalten. Zugfolgen, keine Zugumstellungen.</span>
+        <span className="grow" />
+        <select value={min} onChange={e => setMin(+e.target.value)} title="Mindestens so oft gespielt">
+          {[1, 2, 3, 5].map(n => <option key={n} value={n}>ab {n} {n === 1 ? 'Partie' : 'Partien'}</option>)}
+        </select>
+      </div>
+      <div className="grid2">
+        {prep.filter(p => p.total > 0).map(p => <PrepBlock key={p.side} p={p} d={d} filterName={filterName} />)}
+      </div>
+    </>
+  );
+}
+
+function PrepBlock({ p, d, filterName }: { p: PrepSide; d: Dossier; filterName: string }) {
+  const repSide: Side = p.side === 'w' ? 'b' : 'w';
+  const [covered, setCovered] = useState(false);
+
+  const add = async (lines: string[][]) => {
+    const n = await addLines(repSide, lines);
+    toast(n ? `${n} ${n === 1 ? 'Zug' : 'Züge'} ins ${sideName(repSide)}-Repertoire übernommen.` : 'Diese Züge stehen schon im Repertoire.');
+  };
+  const atBoard = async (sans: string[]) => { await addLines(repSide, [sans]); openGame(await ensureRep(repSide), undefined, sans); };
+
+  const row = (l: PrepLine, key: string, gap: boolean) => {
+    // The line up to its last move stays muted, the move itself carries it; a Black move needs no
+    // number of its own here, the move before it already shows one.
+    const last = l.sans.length - 1;
+    const text = last % 2 === 1 ? l.sans[last] : lineText(l.sans, last);
+    return (
+      <div key={key} className="rep-line">
+        <span className="ellip link" title={`${lineText(l.sans)} – Partien zeigen`}
+          onClick={() => drill({ white: filterName, ignoreColors: true, moves: l.sans.join(' ') })}>
+          {last > 0 && <span className="muted">{lineText(l.sans.slice(0, last))} </span>}
+          {gap ? <b>{text}</b> : <span className="muted">{text}</span>}
+          {l.untested && <span className="muted small"> · kam so nicht vor</span>}
+        </span>
+        <span className="num muted">{l.games}×</span>
+        {gap && (l.usual
+          ? <button className="btn small" title={`Deinen häufigsten Zug ${l.usual} ins Repertoire übernehmen`} onClick={() => add([[...l.sans, l.usual!]])}>+ {l.usual}</button>
+          : <button className="btn small" title="Variante ins Repertoire legen und am Brett öffnen" onClick={() => atBoard(l.sans)}>Am Brett</button>)}
+      </div>
+    );
+  };
+
+  return (
+    <div className="card">
+      <div className="exp-sub prep-head" style={{ borderTop: 0 }}>
+        <span className="ellip"><b>{d.name} mit {sideName(p.side)}</b> <span className="muted">· {nGames(p.total)}</span></span>
+        <span className="grow" />
+        <span className={p.gaps.length ? 'strong' : 'muted'}>
+          {p.noRep ? 'kein Repertoire' : p.unmet ? '' : p.gaps.length ? `${p.gapGames}× ohne Antwort` : 'abgedeckt'}
+        </span>
+      </div>
+      {p.noRep && (
+        <div className="muted pad">
+          Du hast noch kein {sideName(repSide)}-Repertoire. <span className="link" onClick={() => setView('repertoire')}>Jetzt anlegen</span> – hier steht, worauf es antworten muss.
+        </div>
+      )}
+      {p.unmet && (
+        <div className="muted pad">Keine Partie von {d.name} mit {sideName(p.side)} beginnt mit deinem Repertoirezug – nichts zu vergleichen.</div>
+      )}
+      {p.gaps.map((l, i) => row(l, 'g' + i, true))}
+      {!p.gaps.length && !p.noRep && !p.unmet && (
+        <div className="muted pad">Dein {sideName(repSide)}-Repertoire antwortet auf alles, was {d.name} mit {sideName(p.side)} gespielt hat.</div>
+      )}
+      {p.covered.length > 0 && (
+        <>
+          <div className="exp-sub link" onClick={() => setCovered(!covered)}>{covered ? '▾' : '▸'} Abgedeckte Varianten ({p.covered.length})</div>
+          {covered && p.covered.map((l, i) => row(l, 'c' + i, false))}
+        </>
+      )}
     </div>
   );
 }

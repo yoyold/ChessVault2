@@ -82,10 +82,14 @@ const mine = (ply: number, side: Side) => (ply % 2 === 0) === (side === 'w'); //
 // ---------- statistics from the owner's games ----------
 export type Stats = Map<string, Map<string, number>>; // move sequence -> next move -> games
 
-export function prefixStats(games: GameMeta[], side: Side, maxPly = 30): Stats {
+export const prefixStats = (games: GameMeta[], side: Side, maxPly = 30): Stats =>
+  statsOf(games.filter(g => mySide(g) === side), maxPly);
+
+/** The same over any set of games – used for an opponent's games in the preparation (see `prep.ts`). */
+export function statsOf(games: GameMeta[], maxPly = 30): Stats {
   const stats: Stats = new Map();
   for (const g of games) {
-    if (mySide(g) !== side || !g.moves) continue;
+    if (!g.moves) continue;
     const toks = g.moves.split(' ');
     let prefix = '';
     for (let i = 0; i < toks.length && i < maxPly; i++) {
