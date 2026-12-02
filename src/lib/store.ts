@@ -11,7 +11,7 @@ import { DEFAULT_BOTS } from './annotator';
 import { onIndexChange, syncIndex } from './posindex';
 import { onRoute, parseRoute, routeHash, writeRoute, type Route } from './route';
 
-export type View = 'home' | 'db' | 'analysis' | 'repertoire' | 'training' | 'notes' | 'tournaments' | 'stats' | 'settings';
+export type View = 'home' | 'db' | 'analysis' | 'repertoire' | 'training' | 'notes' | 'tournaments' | 'players' | 'stats' | 'settings';
 
 export interface Settings {
   theme: 'dark' | 'light';
@@ -57,6 +57,7 @@ export type Pool = 'otb' | 'online';
 
 interface State {
   view: View;
+  player: string | null; // the player the dossier shows; null = the player index
   pool: Pool; // which half of the database the views show: over-the-board or online games
   allGames: GameMeta[]; // games of both pools
   games: GameMeta[]; // games of the active pool
@@ -84,7 +85,7 @@ function freshSession(): Session {
 }
 
 export const state: State = {
-  view: 'home', pool: 'otb', allGames: [], games: [], reps: [], notes: [], loaded: false, settings: loadSettings(), filter: emptyFilter(),
+  view: 'home', player: null, pool: 'otb', allGames: [], games: [], reps: [], notes: [], loaded: false, settings: loadSettings(), filter: emptyFilter(),
   session: freshSession(), sync: { state: getSyncConfig() ? 'idle' : 'off', msg: '', last: 0 }, toast: null, bg: null,
 };
 
@@ -121,11 +122,15 @@ export function toast(msg: string, kind: 'ok' | 'err' = 'ok') {
 
 export function setView(v: View) { if (state.view === 'analysis' && v !== 'analysis') flushSession(); state.view = v; bump(); syncRoute(); }
 
+/** Opens a player's dossier, or the player index when no name is given. */
+export function setPlayer(name: string | null) { state.player = name?.trim() || null; setView('players'); }
+
 // ---------- Address bar ----------
 /** The address the state stands at. */
 const routeNow = (): Route => ({
   view: state.view,
   gameId: state.view === 'analysis' && state.session.gameId != null ? state.session.gameId : undefined,
+  player: state.view === 'players' && state.player ? state.player : undefined,
 });
 let applying = false;
 /** Keeps the address bar in step with the state; `replace` overwrites the entry instead of adding one. */
@@ -139,6 +144,7 @@ async function applyRoute(r: Route | null) {
   applying = true;
   try {
     if (r.gameId != null && state.session.gameId !== r.gameId) await openGame(r.gameId);
+    else if (r.view === 'players') setPlayer(r.player ?? null);
     else setView(r.view);
   } finally { applying = false; }
   // The state can end up elsewhere: an unsaved game was kept, a linked game is gone. Then the
