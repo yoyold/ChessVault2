@@ -689,6 +689,9 @@ input.player-search { width: calc(220 * var(--u)); max-width: 100%; }
 .player-meta { margin-top: calc(-6 * var(--u)); }
 .player-games-head { display: flex; align-items: center; gap: calc(10 * var(--u)); padding-bottom: calc(8 * var(--u)); }
 .player-games-head .seg button { padding-top: calc(3 * var(--u)); padding-bottom: calc(3 * var(--u)); }
+.prep-switch { align-self: flex-start; }
+.prep-bar select { padding: calc(2 * var(--u)) calc(6 * var(--u)); font-size: calc(13 * var(--u)); }
+.prep-head { display: flex; align-items: center; gap: calc(8 * var(--u)); padding-bottom: calc(8 * var(--u)); }
 @media (max-width: 900px) {
   /* The index keeps name, games and the bar; rating and years would push the table out of the screen. */
   .players .hide-phone { display: none; }
