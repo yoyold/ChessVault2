@@ -696,3 +696,38 @@ input.player-search { width: calc(220 * var(--u)); max-width: 100%; }
   /* The index keeps name, games and the bar; rating and years would push the table out of the screen. */
   .players .hide-phone { display: none; }
 }
+
+/* ---------- Analysis pack: endgame tablebase, threat, board editor ---------- */
+.tb-chip { display: inline-block; min-width: calc(56 * var(--u)); text-align: center; padding: 0 calc(6 * var(--u)); border-radius: calc(3 * var(--u)); font-size: calc(12 * var(--u)); border: 1px solid var(--line-strong); color: var(--text2); }
+.tb-chip.win { background: color-mix(in srgb, var(--good) 22%, transparent); border-color: var(--good); color: var(--text); }
+.tb-chip.draw { background: color-mix(in srgb, var(--muted) 16%, transparent); }
+.tb-chip.loss { background: color-mix(in srgb, var(--danger) 20%, transparent); border-color: var(--danger); color: var(--text); }
+.threat-note { padding: calc(3 * var(--u)) calc(12 * var(--u)); color: var(--danger); font-size: calc(13 * var(--u)); }
+.pv.pv-threat { cursor: default; }
+.engine-head .thr { flex: none; }
+
+.modal.wide { width: min(calc(820 * var(--u)), 100%); }
+.ed { display: flex; gap: calc(18 * var(--u)); flex-wrap: wrap; }
+.ed-left { display: flex; flex-direction: column; gap: calc(6 * var(--u)); }
+.ed-board { width: min(calc(360 * var(--u)), 80vw); aspect-ratio: 1; display: grid; grid-template-columns: repeat(8, 1fr); background: var(--board); background-size: 100% 100%; border: 1px solid var(--line-strong); border-radius: calc(3 * var(--u)); }
+.ed-sq { position: relative; display: grid; place-items: center; cursor: pointer; user-select: none; }
+.ed-sq:hover { box-shadow: inset 0 0 0 calc(2 * var(--u)) var(--accent); }
+.ed-sq .pc { font-size: min(calc(34 * var(--u)), 8.5vw); line-height: 1; }
+.pc.w { color: #fff; text-shadow: 0 0 calc(1 * var(--u)) #111, 0 0 calc(2 * var(--u)) #111; }
+.pc.b { color: #15120f; text-shadow: 0 0 calc(1 * var(--u)) rgba(255, 255, 255, .35); }
+.ed-rank, .ed-file { position: absolute; font-size: calc(9 * var(--u)); color: rgba(0, 0, 0, .55); }
+.ed-rank { top: 0; left: calc(2 * var(--u)); }
+.ed-file { bottom: 0; right: calc(2 * var(--u)); }
+.ed-pal { display: flex; gap: calc(4 * var(--u)); }
+/* a mid-tone behind the palette, so the black and the white glyphs both stand out on it */
+.ed-man { flex: 1; background: color-mix(in srgb, var(--text) 18%, var(--raised)); border: 1px solid var(--line); border-radius: calc(4 * var(--u)); cursor: pointer; padding: calc(2 * var(--u)) 0; line-height: 1; }
+.ed-man:hover { background: var(--hover); }
+.ed-man.on { border-color: var(--accent); background: var(--accent-wash); }
+.ed-man .pc { font-size: calc(26 * var(--u)); }
+.ed-side { flex: 1; min-width: calc(230 * var(--u)); display: flex; flex-direction: column; gap: calc(8 * var(--u)); align-items: flex-start; }
+.ed-label { font-size: calc(13 * var(--u)); color: var(--muted); margin-bottom: calc(-4 * var(--u)); }
+.ed-cast { display: grid; grid-template-columns: 1fr 1fr; gap: calc(4 * var(--u)) calc(12 * var(--u)); }
+.ed-cast label { display: flex; align-items: center; gap: calc(6 * var(--u)); font-size: calc(13 * var(--u)); }
+.ed-cast label:has(input:disabled) { color: var(--muted); }
+input.ed-fen { font-family: var(--mono); font-size: calc(11 * var(--u)); }
+.ed-problem { color: var(--danger); font-size: calc(13 * var(--u)); }
