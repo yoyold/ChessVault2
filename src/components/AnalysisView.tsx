@@ -17,7 +17,7 @@ import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline,
 import { engine, formatScore, PV, winPct } from '../lib/engine';
 import { findOpening } from '../lib/openings';
 import { CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
-import { NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
+import { moveNag, NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
 import { addLines, DEFAULT_REP, repName, repsOf, sideName, targetRep, type Side } from '../lib/repertoire';
 import { RepPick } from './RepPick';
@@ -132,12 +132,12 @@ export function AnalysisView() {
   const progress = reportRun?.session === s ? reportRun : null;
   const [engineError, setEngineError] = useState(false);
   const [shapeTick, setShapeTick] = useState(0);
-  const toggleNag = (nag: number, group: number[]) => {
-    const c = state.session.cur;
-    const had = c.nags?.includes(nag);
-    const rest = (c.nags ?? []).filter(x => !group.includes(x));
-    c.nags = had ? rest : [...rest, nag].sort((a, b) => a - b);
-    if (!c.nags.length) c.nags = undefined;
+  /** Sets or clears one symbol on `n`; at most one symbol of the same group survives. */
+  const toggleNag = (n: Node, nag: number, group: number[]) => {
+    const had = n.nags?.includes(nag);
+    const rest = (n.nags ?? []).filter(x => !group.includes(x));
+    n.nags = had ? rest : [...rest, nag].sort((a, b) => a - b);
+    if (!n.nags.length) n.nags = undefined;
     state.session.dirty = true; bump();
   };
   /** Inserts an engine line from the current position as a variation marked as engine-made. */
@@ -396,7 +396,13 @@ export function AnalysisView() {
   if (lines[0]?.pv[0]) shapes.push({ orig: lines[0].pv[0].slice(0, 2) as Key, dest: lines[0].pv[0].slice(2, 4) as Key, brush: threatOn ? 'threat' : 'engine' });
   const better = report && posIdx > 0 && curMove && isError(curMove.cls) ? report.evals[posIdx - 1] : null;
   if (better?.best) shapes.push({ orig: better.best.slice(0, 2) as Key, dest: better.best.slice(2, 4) as Key, brush: 'better' });
-  const badge = curMove && cur.uci ? { square: cur.uci.slice(2, 4), color: CLASS_INFO[curMove.cls].color, symbol: CLASS_INFO[curMove.cls].symbol } : null;
+  // The symbol on the board: the one the owner set themselves comes first – it is their own verdict and
+  // the only one a move in a variation can have, because the report only covers the main line.
+  const ownNag = moveNag(cur.nags);
+  const badge = !cur.uci ? null
+    : ownNag ? { square: cur.uci.slice(2, 4), color: 'var(--accent)', ink: 'var(--accent-ink)', symbol: NAG_SYMBOL[ownNag] }
+    : curMove ? { square: cur.uci.slice(2, 4), color: CLASS_INFO[curMove.cls].color, symbol: CLASS_INFO[curMove.cls].symbol }
+    : null;
 
   const h = s.game.headers;
   const name = (side: 'White' | 'Black') => (h[side] && h[side] !== '?' ? h[side] : side === 'White' ? 'Weiß' : 'Schwarz');
@@ -660,7 +666,7 @@ export function AnalysisView() {
                   <div className="annot-row" key={g.title}>
                     <small>{g.title}</small>
                     {g.items.map(([nag, label]) => (
-                      <button key={nag} title={label} className={cur.nags?.includes(nag) ? 'on' : ''} onClick={() => toggleNag(nag, g.items.map(i => i[0]))}>{NAG_SYMBOL[nag]}</button>
+                      <button key={nag} title={label} className={cur.nags?.includes(nag) ? 'on' : ''} onClick={() => toggleNag(cur, nag, g.items.map(i => i[0]))}>{NAG_SYMBOL[nag]}</button>
                     ))}
                   </div>
                 ))}
@@ -793,7 +799,24 @@ export function AnalysisView() {
       )}
       {menu && (
         <div className="ctx-back" onClick={() => setMenu(null)} onContextMenu={e => { e.preventDefault(); setMenu(null); }}>
-          <div className="menu-pop fixed" style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 190) }}>
+          <MenuPop x={menu.x} y={menu.y}>
+            {NAG_GROUPS.map((g, i) => {
+              const items = g.items.map(([nag, label]) => (
+                <button key={nag} title={label} className={'nag' + (menu.node.nags?.includes(nag) ? ' on' : '')}
+                  onClick={e => { e.stopPropagation(); toggleNag(menu.node, nag, g.items.map(x => x[0])); }}>{NAG_SYMBOL[nag]}</button>
+              ));
+              // The move symbols are what the right-click is for, so they stay open; the other groups
+              // would make a wall of symbols and fold away instead.
+              return i === 0 ? (
+                <React.Fragment key={g.title}>
+                  <small className="nag-head">{g.title}</small>
+                  <div className="nag-row">{items}</div>
+                </React.Fragment>
+              ) : (
+                <NagFold key={g.title} title={g.title} set={g.items.some(([nag]) => menu.node.nags?.includes(nag))}>{items}</NagFold>
+              );
+            })}
+            <hr />
             {!isMainline(menu.node) && <button onClick={() => { promote(menu.node); s.dirty = true; s.report = null; go(menu.node); }}>Variante hochstufen</button>}
             {!isMainline(menu.node) && (() => {
               const start = variationStart(menu.node);
@@ -801,7 +824,7 @@ export function AnalysisView() {
                 {start.vBot ? 'Als eigene Variante markieren' : 'Als Engine-/Bot-Variante markieren'}</button>;
             })()}
             <button onClick={() => { const p = deleteNode(menu.node); s.dirty = true; go(p); }}>Ab hier löschen</button>
-          </div>
+          </MenuPop>
         </div>
       )}
       {editHeaders && <HeaderDialog onClose={() => setEditHeaders(false)} />}
@@ -814,6 +837,39 @@ export function AnalysisView() {
       )}
     </div>
   );
+}
+
+/**
+ * One foldable group of the symbol palette. It starts open when the move already carries one of its
+ * symbols, so nothing that is set stays hidden; after that the reader's own clicks decide, because
+ * `open` is handed over once and never changes again.
+ */
+function NagFold({ title, set, children }: { title: string; set: boolean; children: React.ReactNode }) {
+  const [open] = useState(set);
+  return (
+    <details className="nag-fold" open={open || undefined}>
+      <summary onClick={e => e.stopPropagation()}>{title}</summary>
+      <div className="nag-row">{children}</div>
+    </details>
+  );
+}
+
+/**
+ * The context menu of a move. It is placed at the pointer and pulled back inside the window once its
+ * own size is known – the palette makes it too tall for a fixed guess.
+ */
+function MenuPop({ x, y, children }: { x: number; y: number; children: React.ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+  useLayoutEffect(() => {
+    const r = el.current!.getBoundingClientRect();
+    const pad = 8;
+    setPos({
+      left: Math.max(pad, Math.min(x, window.innerWidth - r.width - pad)),
+      top: Math.max(pad, Math.min(y, window.innerHeight - r.height - pad)),
+    });
+  }, [x, y]);
+  return <div ref={el} className="menu-pop fixed" style={{ left: pos.left, top: pos.top }}>{children}</div>;
 }
 
 function HeaderDialog({ onClose }: { onClose: () => void }) {

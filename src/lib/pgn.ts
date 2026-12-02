@@ -64,6 +64,12 @@ export const NAG_SYMBOL: Record<number, string> = {
   22: '⊙', 32: '⟳', 26: '○', 36: '↑', 40: '→', 132: '⇆', 138: '⊕', 140: '∆', 142: '⌓',
 };
 
+/**
+ * The move evaluation among a node's NAGs – 1 to 6 are !, ?, !!, ??, !? and ?!, the only ones that judge
+ * the move itself; everything above judges the position or names a motif.
+ */
+export const moveNag = (nags?: number[]): number | undefined => nags?.find(n => n >= 1 && n <= 6);
+
 /** Selection as in ChessBase: at most one symbol per group and move. (Labels are UI text and stay German.) */
 export const NAG_GROUPS: { title: string; items: [number, string][] }[] = [
   { title: 'Zug', items: [[1, 'Guter Zug'], [2, 'Fehler'], [3, 'Glänzender Zug'], [4, 'Grober Fehler'], [5, 'Interessanter Zug'], [6, 'Zweifelhafter Zug'], [7, 'Einziger Zug'], [146, 'Neuerung']] },

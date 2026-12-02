@@ -15,7 +15,8 @@ export interface BoardProps {
   lastMove?: [Key, Key];
   check: boolean;
   shapes: DrawShape[];
-  badge?: { square: string; color: string; symbol: string } | null;
+  /** The symbol on the destination square; `ink` overrides the default white lettering. */
+  badge?: { square: string; color: string; symbol: string; ink?: string } | null;
   /** Arrows/squares the user drew for the current position; shapesKey changes with the position. */
   userShapes?: DrawShape[];
   shapesKey?: number | string;
@@ -94,7 +95,7 @@ export function Board(p: BoardProps) {
     const f = p.badge.square.charCodeAt(0) - 97, r = parseInt(p.badge.square[1], 10) - 1;
     const x = p.orientation === 'white' ? f : 7 - f, y = p.orientation === 'white' ? 7 - r : r;
     badge = (
-      <div className="move-badge" style={{ left: `${(x + 1) * 12.5}%`, top: `${y * 12.5}%`, background: p.badge.color }}>
+      <div className="move-badge" style={{ left: `${(x + 1) * 12.5}%`, top: `${y * 12.5}%`, background: p.badge.color, color: p.badge.ink }}>
         {p.badge.symbol}
       </div>
     );
