@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
-import { emptyFilter, myNames, mySide, setFilter, setView, useStore } from '../lib/store';
-import { WdlBar } from './ui';
+import { emptyFilter, myNames, mySide, setFilter, setPlayer, setView, useStore } from '../lib/store';
+import { RatingChart, WdlBar } from './ui';
 import type { GameMeta } from '../lib/db';
 import { PoolSwitch } from './PoolSwitch';
 import { eventKey } from '../lib/meta';
@@ -118,6 +118,7 @@ export function StatsView() {
           <option value="">{own.length ? `Ich (${ownLabels.join(', ')})` : `${me} (häufigster Spieler)`}</option>
           {players.map(([n, c]) => <option key={n} value={n}>{n} ({c})</option>)}
         </select>
+        {who && <button className="btn small" onClick={() => setPlayer(who)}>Dossier</button>}
         <select value={period} onChange={e => setPeriod(e.target.value)}>
           <option value="">gesamter Zeitraum</option><option value="30">letzte 30 Tage</option><option value="90">letzte 90 Tage</option>
           <option value="365">letzte 12 Monate</option><option value="1095">letzte 3 Jahre</option>
@@ -182,7 +183,7 @@ export function StatsView() {
             <tbody>
               {st.opp.map(([k, a]) => (
                 <tr key={k} onClick={() => drill({ white: meFilter, black: k, ignoreColors: true })}>
-                  <td className="ellip">{k}</td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
+                  <td className="ellip"><span className="link" title="Dossier öffnen" onClick={e => { e.stopPropagation(); setPlayer(k); }}>{k}</span></td><td className="num">{a.n}</td><td><WdlBar w={a.w} d={a.d} b={a.l} /></td><td className="num">{score(a)} %</td>
                 </tr>
               ))}
             </tbody>
@@ -200,41 +201,6 @@ export function StatsView() {
             </tbody>
           </table>
           {!st.byTc.length && <div className="muted">Keine Bedenkzeit-Angaben in den Partien.</div>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function RatingChart({ pts }: { pts: { t: number; elo: number }[] }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const W = 900, H = 200, P = 6;
-  const min = Math.min(...pts.map(p => p.elo)), max = Math.max(...pts.map(p => p.elo));
-  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-  const x = (p: { t: number }, i: number) => (t1 > t0 ? P + ((p.t - t0) / (t1 - t0)) * (W - 2 * P) : P + (i / (pts.length - 1)) * (W - 2 * P));
-  const y = (e: number) => (max > min ? H - P - ((e - min) / (max - min)) * (H - 2 * P) : H / 2);
-  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p, i).toFixed(1)},${y(p.elo).toFixed(1)}`).join(' ');
-  const h = hover != null ? pts[hover] : null;
-  return (
-    <div className="rating">
-      <div className="rating-y"><span>{max}</span><span>{min}</span></div>
-      <div className="rating-plot">
-        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
-          onMouseMove={e => {
-            const r = e.currentTarget.getBoundingClientRect();
-            const px = ((e.clientX - r.left) / r.width) * W;
-            let best = 0, bd = Infinity;
-            pts.forEach((p, i) => { const dd = Math.abs(x(p, i) - px); if (dd < bd) { bd = dd; best = i; } });
-            setHover(best);
-          }}
-          onMouseLeave={() => setHover(null)}>
-          <path d={d} className="rating-line" vectorEffect="non-scaling-stroke" />
-          {h && <line x1={x(h, hover!)} x2={x(h, hover!)} y1={0} y2={H} className="eg-cur" vectorEffect="non-scaling-stroke" />}
-        </svg>
-        <div className="rating-x">
-          <span>{new Date(t0).toLocaleDateString('de')}</span>
-          <span className="strong">{h ? `${new Date(h.t).toLocaleDateString('de')}: ${h.elo}` : `aktuell ${pts[pts.length - 1].elo}`}</span>
-          <span>{new Date(t1).toLocaleDateString('de')}</span>
         </div>
       </div>
     </div>

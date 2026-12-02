@@ -8,8 +8,9 @@ import { TrainingView } from './components/TrainingView';
 import { RepertoireView } from './components/RepertoireView';
 import { NotesView } from './components/NotesView';
 import { TournamentsView } from './components/TournamentsView';
+import { PlayersView } from './components/PlayersView';
 import { Icon, useMedia } from './components/ui';
-import { runSync, setView, stopBackground, useStore, View } from './lib/store';
+import { runSync, setPlayer, setView, stopBackground, useStore, View } from './lib/store';
 import { useBackClose } from './lib/route';
 
 type NavEntry = { id: View; icon: string; label: string };
@@ -18,6 +19,7 @@ const NAV: NavEntry[] = [
   { id: 'home', icon: 'home', label: 'Übersicht' },
   { id: 'db', icon: 'db', label: 'Datenbank' },
   { id: 'tournaments', icon: 'trophy', label: 'Turniere' },
+  { id: 'players', icon: 'user', label: 'Spieler' },
   { id: 'analysis', icon: 'board', label: 'Analyse' },
   { id: 'repertoire', icon: 'tree', label: 'Repertoire' },
   { id: 'training', icon: 'target', label: 'Training' },
@@ -37,7 +39,7 @@ export function App() {
 
   const count = (id: View) => (id === 'db' && games.length > 0 ? games.length.toLocaleString('de') : null);
   const navButton = (n: NavEntry) => (
-    <button key={n.id} className={'nav-item' + (view === n.id ? ' on' : '')} onClick={() => { setView(n.id); setSheet(false); }}>
+    <button key={n.id} className={'nav-item' + (view === n.id ? ' on' : '')} onClick={() => { n.id === 'players' ? setPlayer(null) : setView(n.id); setSheet(false); }}>
       <Icon name={n.icon} /><span className="nav-label">{n.label}</span>
       {count(n.id) && <span className="nav-count">{count(n.id)}</span>}
     </button>
@@ -95,6 +97,7 @@ export function App() {
         {view === 'notes' && <NotesView />}
         {view === 'analysis' && <AnalysisView />}
         {view === 'tournaments' && <TournamentsView />}
+        {view === 'players' && <PlayersView />}
         {view === 'stats' && <StatsView />}
         {view === 'settings' && <SettingsView />}
       </main>
