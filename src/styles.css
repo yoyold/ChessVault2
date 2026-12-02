@@ -10,6 +10,7 @@
   --head: Archivo, ui-sans-serif, system-ui, sans-serif;
   --mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
   --board: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%23d9cbb0'/%3E%3Cpath fill='%236e8259' d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7zM0 1h1v1H0zM2 1h1v1H2zM4 1h1v1H4zM6 1h1v1H6zM1 2h1v1H1zM3 2h1v1H3zM5 2h1v1H5zM7 2h1v1H7zM0 3h1v1H0zM2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6zM1 4h1v1H1zM3 4h1v1H3zM5 4h1v1H5zM7 4h1v1H7zM0 5h1v1H0zM2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM1 6h1v1H1zM3 6h1v1H3zM5 6h1v1H5zM7 6h1v1H7zM0 7h1v1H0zM2 7h1v1H2zM4 7h1v1H4zM6 7h1v1H6z'/%3E%3C/svg%3E");
+  --lastmove: rgba(223, 163, 78, .5); --lastmove-edge: rgba(58, 36, 8, .72);
   color-scheme: dark;
 }
 :root[data-theme='light'] {
@@ -20,6 +21,7 @@
   --clock-w: #9a8f7f; --clock-b: #1b7a73;
   --shadow: 0 calc(12 * var(--u)) calc(32 * var(--u)) calc(-14 * var(--u)) rgba(30, 26, 22, .3);
   --board: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%23ede3d2'/%3E%3Cpath fill='%238fa47b' d='M1 0h1v1H1zM3 0h1v1H3zM5 0h1v1H5zM7 0h1v1H7zM0 1h1v1H0zM2 1h1v1H2zM4 1h1v1H4zM6 1h1v1H6zM1 2h1v1H1zM3 2h1v1H3zM5 2h1v1H5zM7 2h1v1H7zM0 3h1v1H0zM2 3h1v1H2zM4 3h1v1H4zM6 3h1v1H6zM1 4h1v1H1zM3 4h1v1H3zM5 4h1v1H5zM7 4h1v1H7zM0 5h1v1H0zM2 5h1v1H2zM4 5h1v1H4zM6 5h1v1H6zM1 6h1v1H1zM3 6h1v1H3zM5 6h1v1H5zM7 6h1v1H7zM0 7h1v1H0zM2 7h1v1H2zM4 7h1v1H4zM6 7h1v1H6z'/%3E%3C/svg%3E");
+  --lastmove: rgba(206, 138, 36, .46); --lastmove-edge: rgba(74, 46, 10, .6);
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -143,7 +145,23 @@ cg-board { background-color: transparent; background-image: var(--board); }
 :root[data-board-dim] cg-board,
 :root[data-board-dim] .cg-wrap coords,
 :root[data-board-dim] .evalbar { filter: brightness(var(--board-dim, 1)); }
-cg-board square.last-move { background-color: rgba(223, 163, 78, .42); }
+/* The last move has to read on a light and on a dark square at once, and a single translucent
+   wash cannot: made strong enough for the dark squares it stays pale on the light ones. So the
+   two squares carry a warm wash plus a frame along their edge – the wash names the colour, the
+   frame carries the contrast and is as visible on one square colour as on the other. The frame
+   is a square at the very edge, which keeps it apart from a drawn square (a circle, inset) and
+   from the check mark (a red radial). The four bars meet without overlapping, so the translucent
+   edge colour stays even all the way round; every size is a share of the square, so the frame
+   scales with the board instead of with the display size. */
+cg-board square.last-move {
+  background-color: var(--lastmove);
+  background-image:
+    linear-gradient(var(--lastmove-edge), var(--lastmove-edge)), linear-gradient(var(--lastmove-edge), var(--lastmove-edge)),
+    linear-gradient(var(--lastmove-edge), var(--lastmove-edge)), linear-gradient(var(--lastmove-edge), var(--lastmove-edge));
+  background-size: 100% 6%, 100% 6%, 6% 88%, 6% 88%;
+  background-position: left top, left bottom, left center, right center;
+  background-repeat: no-repeat;
+}
 cg-board square.selected { background-color: rgba(67, 173, 165, .45); }
 cg-board square.move-dest { background: radial-gradient(rgba(30, 26, 22, .28) 19%, transparent 20%); }
 cg-board square.oc.move-dest { background: radial-gradient(transparent 0, transparent 78%, rgba(30, 26, 22, .3) 79%); }
