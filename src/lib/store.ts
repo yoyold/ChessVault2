@@ -76,7 +76,8 @@ interface State {
   session: Session;
   sync: SyncStatus;
   toast: { msg: string; kind: 'ok' | 'err' } | null;
-  bg: { done: number; total: number; label: string } | null;
+  // `done` counts the games that are finished, `frac` (0–1) the whole run including the game in progress.
+  bg: { done: number; total: number; label: string; frac: number } | null;
   reportRun: ReportRun | null;
 }
 
@@ -363,20 +364,37 @@ export async function startBackground(ids: number[]) {
   if (state.reportRun) { toast('Für die Partie am Brett läuft gerade ein Report.', 'err'); return; }
   if (!ids.length) { toast('Alle diese Partien haben bereits einen Report.'); return; }
   bgCtl.cancelled = false;
-  state.bg = { done: 0, total: ids.length, label: '' };
-  bump();
+  // The share of the run that is behind us. Kept here so it never runs backwards, whatever the
+  // engine reports for the game at hand.
+  let frac = 0;
+  const show = (done: number, label: string, within: number) => {
+    frac = Math.max(frac, Math.min(1, (done + within) / ids.length));
+    state.bg = { done, total: ids.length, label, frac };
+    bump();
+  };
+  show(0, '', 0);
   try {
     for (let i = 0; i < ids.length && !bgCtl.cancelled; i++) {
       const meta = state.allGames.find(g => g.id === ids[i]);
-      state.bg = { done: i, total: ids.length, label: meta ? `${meta.white} – ${meta.black}` : '' };
-      bump();
+      const label = meta ? `${meta.white} – ${meta.black}` : '';
+      show(i, label, 0);
       const row = await db.pgns.get(ids[i]);
       if (!row) continue;
       const game = parseGame(row.pgn);
       const line = mainline(game.root);
       if (!line.length) continue;
-      const rep = await analyzeGame(game.root.fen, line, state.settings.reportDepth, () => {}, bgCtl);
+      // The report moves through the game position by position; show that progress too, otherwise a
+      // single game would sit at the same reading for a minute.
+      let shown = 0;
+      const onProgress = (done: number, total: number) => {
+        const p = total ? done / total : 0;
+        if (p - shown < 0.02) return; // a redraw every two per cent is plenty
+        shown = p;
+        show(i, label, p);
+      };
+      const rep = await analyzeGame(game.root.fen, line, state.settings.reportDepth, onProgress, bgCtl);
       if (rep) await saveReport(ids[i], rep, game.root.fen.split(' ')[1] === 'w');
+      show(i + 1, label, 0);
     }
     toast(bgCtl.cancelled ? 'Hintergrundanalyse angehalten.' : 'Hintergrundanalyse abgeschlossen.');
   } catch (e: any) { toast('Hintergrundanalyse fehlgeschlagen: ' + e.message, 'err'); }
