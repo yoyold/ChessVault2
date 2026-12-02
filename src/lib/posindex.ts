@@ -108,3 +108,6 @@ export function findPosition(fen: string): Hit[] {
   }
   return out;
 }
+
+/** The position hashes of one indexed game: keys[i] is the position after i moves. */
+export const keysOf = (id: number): Float64Array | undefined => index.get(id)?.keys;

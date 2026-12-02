@@ -3,11 +3,14 @@
 // game. A colour can have several of them – one per opening, e.g. "London" and "Damengambit". The one
 // every older version wrote keeps its fixed uid `repertoire-w` / `repertoire-b` and is listed first;
 // further ones get a uid of their own and carry their name in the PGN's `Event` header.
-// Statistics from the owner's games are keyed by move sequence (no transposition detection).
+// Statistics from the games and the repertoire itself are keyed by position (see `posStats` and
+// `repIndex`), so a line reached by another move order counts as the same line.
+import { Chess } from 'chess.js';
 import { addGames, db, deleteGames, GameMeta, shardOf, updateGame } from './db';
 import { metaFromPgn } from './meta';
 import { parseGame, serializeGame } from './pgn';
 import { addMove, deleteNode, Game, newGame, Node, START_FEN, stripSan } from './tree';
+import { fenHash, keysOf, posKey } from './posindex';
 import { newState, ReviewState } from './training';
 import { closeSession, loadGames, mySide, state } from './store';
 
@@ -159,110 +162,173 @@ export async function removeLine(id: number, path: string[]): Promise<boolean> {
   return true;
 }
 
-/**
- * Several repertoire trees of one colour as a single tree, for everything that asks "does my
- * repertoire answer this?" – the preparation and the suggestions. The trees are copied into a fresh
- * one, so the records stay untouched.
- */
-export function mergeRoots(roots: Node[]): Node | null {
-  const filled = roots.filter(r => r.children.length);
-  if (filled.length < 2) return filled[0] ?? null;
-  const g = newGame();
-  const copy = (src: Node, dst: Node) => {
-    for (const c of src.children) {
-      const n = addMove(dst, stripSan(c.san));
-      if (n) copy(c, n);
-    }
-  };
-  for (const r of filled) copy(r, g.root);
-  return g.root;
-}
-
 const mine = (ply: number, side: Side) => (ply % 2 === 0) === (side === 'w'); // ply = number of moves already played
 
-// ---------- statistics from the owner's games ----------
-export type Stats = Map<string, Map<string, number>>; // move sequence -> next move -> games
+/** The position after a move, or null when the move is not legal there. */
+export function fenAfter(fen: string, san: string): string | null {
+  try {
+    const c = new Chess(fen);
+    c.move(san, { strict: false });
+    return c.fen();
+  } catch { return null; }
+}
 
-export const prefixStats = (games: GameMeta[], side: Side, maxPly = 30): Stats =>
-  statsOf(games.filter(g => mySide(g) === side), maxPly);
+// ---------- statistics from the owner's games, by position ----------
 
-/** The same over any set of games – used for an opponent's games in the preparation (see `prep.ts`). */
-export function statsOf(games: GameMeta[], maxPly = 30): Stats {
-  const stats: Stats = new Map();
+/**
+ * What a set of games plays in a position. The lookup goes through the position index, so a position
+ * is the same entry whichever move order reached it – move-order changes count as one line.
+ */
+export interface PosStats {
+  /** Moves played in this position: SAN → number of games. */
+  at(fen: string): Map<string, number>;
+  /** The move played most often here, if any. */
+  top(fen: string): string | undefined;
+  games: number; // games the statistics are built from
+  /** Games of the set the position index has not reached yet – the numbers are still growing. */
+  missing: number;
+}
+
+const NO_MOVES = new Map<string, number>();
+
+const topOf = (m: Map<string, number>): string | undefined =>
+  m.size ? [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0] : undefined;
+
+/**
+ * Builds the statistics from the position hashes the index already holds: for every position of a
+ * game up to `maxPly`, the move that followed it. A game the index has not reached yet is counted in
+ * `missing` and left out until it has.
+ */
+export function posStats(games: GameMeta[], maxPly = 30): PosStats {
+  const byPos = new Map<number, Map<string, number>>();
+  let counted = 0, missing = 0;
   for (const g of games) {
-    if (!g.moves) continue;
+    if (!g.moves) continue; // a game set up from a FEN has no move list to read continuations from
+    const keys = keysOf(g.id!);
+    if (!keys) { missing++; continue; }
+    counted++;
     const toks = g.moves.split(' ');
-    let prefix = '';
-    for (let i = 0; i < toks.length && i < maxPly; i++) {
-      let m = stats.get(prefix);
-      if (!m) stats.set(prefix, (m = new Map()));
+    const n = Math.min(toks.length, maxPly, keys.length - 1);
+    for (let i = 0; i < n; i++) {
+      let m = byPos.get(keys[i]);
+      if (!m) byPos.set(keys[i], (m = new Map()));
       m.set(toks[i], (m.get(toks[i]) ?? 0) + 1);
-      prefix = prefix ? prefix + ' ' + toks[i] : toks[i];
     }
   }
-  return stats;
+  const at = (fen: string) => byPos.get(fenHash(fen)) ?? NO_MOVES;
+  return { at, top: fen => topOf(at(fen)), games: counted, missing };
 }
 
-function has(root: Node, sans: string[]): boolean {
-  let n = root;
-  for (const san of sans) { const c = n.children.find(ch => stripSan(ch.san) === san); if (!c) return false; n = c; }
-  return true;
+/** The owner's games with one colour. */
+export const ownStats = (games: GameMeta[], side: Side, maxPly = 30): PosStats =>
+  posStats(games.filter(g => mySide(g) === side), maxPly);
+
+// ---------- the repertoire as positions ----------
+
+/** One position of a repertoire: how it is reached and what is answered there. */
+export interface RepPos {
+  fen: string;
+  ply: number; // shortest path to it
+  sans: string[]; // that path
+  answers: { san: string; fen: string }[]; // the moves the repertoire holds here
 }
+
+/**
+ * Every position one or more repertoire trees reach, by position key. Two move orders that lead to
+ * the same position share an entry, and the answers of both are kept – which is what makes
+ * transpositions count as covered.
+ */
+export type RepIndex = Map<string, RepPos>;
+
+export function repIndex(roots: Node[]): RepIndex {
+  const idx: RepIndex = new Map();
+  const walk = (n: Node, sans: string[]) => {
+    const key = posKey(n.fen);
+    let at = idx.get(key);
+    if (!at) idx.set(key, (at = { fen: n.fen, ply: sans.length, sans, answers: [] }));
+    else if (sans.length < at.ply) { at.ply = sans.length; at.sans = sans; }
+    for (const c of n.children) {
+      const san = stripSan(c.san);
+      if (!at.answers.some(x => x.san === san)) at.answers.push({ san, fen: c.fen });
+    }
+    for (const c of n.children) walk(c, [...sans, stripSan(c.san)]);
+  };
+  for (const r of roots) if (r.fen) walk(r, []);
+  return idx;
+}
+
+/** The moves the repertoire answers with in this position – from any line that reaches it. */
+export const answersAt = (idx: RepIndex | null | undefined, fen: string) => idx?.get(posKey(fen))?.answers ?? [];
+/** Whether any line of the repertoire reaches this position at all. */
+export const reaches = (idx: RepIndex | null | undefined, fen: string) => !!idx?.has(posKey(fen));
+/** Whether the repertoire holds any move at all. */
+export const repEmpty = (idx: RepIndex | null | undefined) => !idx || ![...idx.values()].some(a => a.answers.length);
 
 export interface Suggestion { sans: string[]; games: number }
 
 /**
  * Lines the owner actually plays: their most frequent move in each position, against every reply seen
- * often enough. A line one of the colour's repertoires (`roots`) already holds is left out.
+ * often enough. A line whose final position one of the repertoires (`idx`) already reaches is left
+ * out, whatever move order it holds it under.
  */
-export function suggestions(stats: Stats, side: Side, min: number, roots: Node[], maxPly = 20): Suggestion[] {
-  const out: Suggestion[] = [];
-  const emit = (sans: string[], games: number) => {
-    let end = sans.length;
+export function suggestions(stats: PosStats, side: Side, min: number, idx: RepIndex, maxPly = 20): Suggestion[] {
+  type Step = { san: string; fen: string };
+  const out: (Suggestion & { key: string })[] = [];
+  const emit = (line: Step[], games: number) => {
+    let end = line.length;
     if (end && !mine(end - 1, side)) end--; // a line ends with the owner's move
-    const line = sans.slice(0, end);
-    if (line.length && !roots.some(r => has(r, line))) out.push({ sans: line, games });
+    if (!end || reaches(idx, line[end - 1].fen)) return;
+    out.push({ sans: line.slice(0, end).map(s => s.san), games, key: posKey(line[end - 1].fen) });
   };
-  const walk = (sans: string[], games: number) => {
-    const next = stats.get(sans.join(' '));
-    if (!next || sans.length >= maxPly) { emit(sans, games); return; }
-    if (mine(sans.length, side)) {
+  const walk = (fen: string, line: Step[], games: number) => {
+    const next = stats.at(fen);
+    if (!next.size || line.length >= maxPly) { emit(line, games); return; }
+    const step = (san: string, n: number) => {
+      const after = fenAfter(fen, san);
+      if (!after) { emit(line, games); return; }
+      walk(after, [...line, { san, fen: after }], n);
+    };
+    if (mine(line.length, side)) {
       const [san, n] = [...next.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (n < min) { emit(sans, games); return; }
-      walk([...sans, san], n);
+      if (n < min) { emit(line, games); return; }
+      step(san, n);
     } else {
       const replies = [...next.entries()].filter(([, n]) => n >= min);
-      if (!replies.length) { emit(sans, games); return; }
-      for (const [san, n] of replies) walk([...sans, san], n);
+      if (!replies.length) { emit(line, games); return; }
+      for (const [san, n] of replies) step(san, n);
     }
   };
-  walk([], 0);
+  walk(START_FEN, [], stats.games);
+  // Two move orders that end in the same position are one suggestion; the shorter one is offered.
   const seen = new Set<string>();
-  return out.filter(s => { const k = s.sans.join(' '); if (seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => b.games - a.games).slice(0, 60);
+  return out
+    .sort((a, b) => b.games - a.games || a.sans.length - b.sans.length)
+    .filter(s => { if (seen.has(s.key)) return false; seen.add(s.key); return true; })
+    .slice(0, 60)
+    .map(({ sans, games }) => ({ sans, games }));
 }
 
 export interface Gap { sans: string[]; reply: string; games: number; answer?: string }
 
-/** Opponent moves from the owner's games that the repertoire has no answer to. */
-export function gaps(root: Node, stats: Stats, side: Side, min: number, maxPly = 16): Gap[] {
+/**
+ * Opponent moves from the owner's games that the repertoire has no answer to. Both sides are read by
+ * position, so a gap is listed once however the move order got there, and a reply the repertoire
+ * answers in another line does not count as one.
+ */
+export function gaps(idx: RepIndex, stats: PosStats, side: Side, min: number, maxPly = 16): Gap[] {
+  if (repEmpty(idx)) return []; // an empty repertoire has nothing to have gaps in
   const out: Gap[] = [];
-  const walk = (n: Node, sans: string[]) => {
-    if (sans.length >= maxPly) return; // deeper than this it is no longer opening preparation
-    if (!mine(sans.length, side)) {
-      const seen = stats.get(sans.join(' '));
-      if (seen) for (const [reply, games] of seen) {
-        if (games < min) continue;
-        const child = n.children.find(c => stripSan(c.san) === reply);
-        if (child && child.children.length) continue;
-        const mineNext = stats.get([...sans, reply].join(' '));
-        const answer = mineNext ? [...mineNext.entries()].sort((a, b) => b[1] - a[1])[0][0] : undefined;
-        out.push({ sans, reply, games, answer });
-      }
+  for (const at of idx.values()) {
+    if (at.ply >= maxPly) continue; // deeper than this it is no longer opening preparation
+    if (at.fen.split(' ')[1] === side) continue; // a gap is a position where the opponent is to move
+    for (const [reply, games] of stats.at(at.fen)) {
+      if (games < min) continue;
+      const after = at.answers.find(a => a.san === reply)?.fen ?? fenAfter(at.fen, reply);
+      if (!after || answersAt(idx, after).length) continue;
+      out.push({ sans: at.sans, reply, games, answer: stats.top(after) });
     }
-    for (const c of n.children) walk(c, [...sans, stripSan(c.san)]);
-  };
-  if (root.children.length) walk(root, []);
-  return out.sort((a, b) => b.games - a.games).slice(0, 40);
+  }
+  return out.sort((a, b) => b.games - a.games || a.sans.length - b.sans.length).slice(0, 40);
 }
 
 // ---------- opening trainer ----------
@@ -276,8 +342,6 @@ export interface OpeningCard {
   ply: number;
   state: ReviewState;
 }
-
-export const posKey = (fen: string) => fen.split(' ').slice(0, 4).join(' ');
 
 export function openingCards(root: Node, side: Side, train: Record<string, ReviewState> | undefined): OpeningCard[] {
   const byKey = new Map<string, OpeningCard>();

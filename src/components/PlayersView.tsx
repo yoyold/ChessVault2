@@ -3,7 +3,8 @@ import type { GameMeta } from '../lib/db';
 import { nameKey } from '../lib/meta';
 import { dossier, playerIndex, scoreOf, type Dossier, type Tally } from '../lib/players';
 import { prepare, type PrepLine, type PrepSide } from '../lib/prep';
-import { addLines, mergeRoots, prefixStats, sideName, targetRep, type Side } from '../lib/repertoire';
+import { addLines, ownStats, repIndex, sideName, targetRep, type Side } from '../lib/repertoire';
+import { indexState } from '../lib/posindex';
 import type { Node } from '../lib/tree';
 import { nGames, resultLabel } from '../lib/filter';
 import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, toast, useStore, type Filter } from '../lib/store';
@@ -280,22 +281,26 @@ function Preparation({ d, filterName }: { d: Dossier; filterName: string }) {
   const { games, settings } = useStore();
   const [min, setMin] = useState(1);
   const { list, loading } = useRepertoires();
-  // Every repertoire of a colour counts as one here: an answer in any of them is an answer.
-  const roots = useMemo(() => {
-    const of = (s: Side) => mergeRoots(list.filter(e => e.side === s).map(e => e.game?.root).filter((r): r is Node => !!r));
+  // Every repertoire of a colour counts as one here, and by position: an answer in any of them, under
+  // any move order, is an answer.
+  const idx = useMemo(() => {
+    const of = (s: Side) => repIndex(list.filter(e => e.side === s).map(e => e.game?.root).filter((r): r is Node => !!r));
     return { w: of('w'), b: of('b') };
   }, [list]);
-  const mine = useMemo(() => ({ w: prefixStats(games, 'w'), b: prefixStats(games, 'b') }), [games, settings.me]);
+  const mine = useMemo(() => ({ w: ownStats(games, 'w'), b: ownStats(games, 'b') }), [games, settings.me, indexState.version]);
   const prep = useMemo(() => [
-    prepare({ games: d.games, key: d.key, side: 'w', rep: roots.b, mine: mine.b, min }),
-    prepare({ games: d.games, key: d.key, side: 'b', rep: roots.w, mine: mine.w, min }),
-  ], [d, roots, mine, min]);
+    prepare({ games: d.games, key: d.key, side: 'w', rep: idx.b, mine: mine.b, min }),
+    prepare({ games: d.games, key: d.key, side: 'b', rep: idx.w, mine: mine.w, min }),
+  ], [d, idx, mine, min, indexState.version]);
 
   if (loading) return <div className="muted pad">Lade Repertoire …</div>;
   return (
     <>
       <div className="row prep-bar">
-        <span className="muted small">Was {d.name} spielt, gegen dein Repertoire gehalten. Zugfolgen, keine Zugumstellungen.</span>
+        <span className="muted small">
+          Was {d.name} spielt, gegen dein Repertoire gehalten – Zugumstellungen eingerechnet.
+          {indexState.building && <> Stellungsindex wird noch aufgebaut ({indexState.done}/{indexState.total}) …</>}
+        </span>
         <span className="grow" />
         <select value={min} onChange={e => setMin(+e.target.value)} title="Mindestens so oft gespielt">
           {[1, 2, 3, 5].map(n => <option key={n} value={n}>ab {n} {n === 1 ? 'Partie' : 'Partien'}</option>)}

@@ -4,12 +4,12 @@
 // repertoire answers them. Where the repertoire runs out, the line is a gap – the thing to look at
 // before the game.
 //
-// Like the rest of the repertoire statistics this works on move sequences, so a line reached by a
-// different order of moves counts as its own (no transposition detection).
+// Like the rest of the repertoire statistics this reads both sides by position, so a line the
+// opponent reaches by another move order meets the same answer of the repertoire.
 import type { GameMeta } from './db';
 import { nameKey } from './meta';
-import { statsOf, type Side, type Stats } from './repertoire';
-import { stripSan, type Node } from './tree';
+import { answersAt, fenAfter, posStats, repEmpty, type PosStats, type RepIndex, type Side } from './repertoire';
+import { START_FEN } from './tree';
 
 /** How deep preparation goes; beyond this it is no longer the opening. */
 const MAX_PLY = 16;
@@ -45,10 +45,10 @@ export interface PrepOpts {
   key: string;
   /** The colour the opponent has. */
   side: Side;
-  /** Root of the owner's repertoire for the other colour, null when there is none. */
-  rep: Node | null;
-  /** Prefix statistics over the owner's own games with the other colour, for the "+ move" hint. */
-  mine?: Stats;
+  /** The owner's repertoires for the other colour as positions, null when there are none. */
+  rep: RepIndex | null;
+  /** The owner's own games with the other colour, for the "+ move" hint. */
+  mine?: PosStats;
   /** A move of theirs is followed when at least this many of their games have it. */
   min?: number;
 }
@@ -56,47 +56,44 @@ export interface PrepOpts {
 /** What the opponent plays with one colour, and where the owner's repertoire has nothing to say. */
 export function prepare({ games, key, side, rep, mine, min = 1 }: PrepOpts): PrepSide {
   const theirs = games.filter(g => (nameKey(g.white) === key) === (side === 'w') && g.moves);
-  const stats = statsOf(theirs, MAX_PLY + 1);
-  const out: PrepSide = { side, total: theirs.length, seen: 0, gapGames: 0, gaps: [], covered: [], noRep: !rep?.children.length };
+  const stats = posStats(theirs, MAX_PLY + 1);
+  const out: PrepSide = { side, total: theirs.length, seen: 0, gapGames: 0, gaps: [], covered: [], noRep: repEmpty(rep) };
 
   const theirMove = (ply: number) => (ply % 2 === 0) === (side === 'w');
-  const usualAt = (sans: string[]) => {
-    const next = mine?.get(sans.join(' '));
-    return next ? [...next.entries()].sort((a, b) => b[1] - a[1])[0][0] : undefined;
-  };
   const addGap = (line: PrepLine) => { out.gaps.push(line); out.gapGames += line.games; out.seen += line.games; };
   const addCovered = (line: PrepLine) => { out.covered.push(line); out.seen += line.games; };
 
-  const walk = (sans: string[], node: Node | null, games: number) => {
+  const walk = (fen: string, sans: string[], games: number) => {
     if (sans.length >= MAX_PLY) { addCovered({ sans, games }); return; }
-    const next = stats.get(sans.join(' '));
+    const next = stats.at(fen);
     if (theirMove(sans.length)) {
-      const moves = next ? [...next.entries()].filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1]) : [];
+      const moves = [...next.entries()].filter(([, n]) => n >= min).sort((a, b) => b[1] - a[1]);
       // Nothing of theirs is known from here on – the line is prepared as far as it goes.
       if (!moves.length) { if (sans.length) addCovered({ sans, games }); return; }
       for (const [san, n] of moves) {
-        const child = node?.children.find(c => stripSan(c.san) === san) ?? null;
-        if (child?.children.length) walk([...sans, san], child, n);
-        else addGap({ sans: [...sans, san], games: n, usual: usualAt([...sans, san]) });
+        const after = fenAfter(fen, san);
+        if (!after) continue;
+        // An answer in any line of any repertoire of that colour counts, move order aside.
+        if (answersAt(rep, after).length) walk(after, [...sans, san], n);
+        else addGap({ sans: [...sans, san], games: n, usual: mine?.top(after) });
       }
     } else {
       // The owner to move: follow the repertoire's answers, as far as the opponent ever faced them.
       // Only the initial position can be without one – deeper, a line with no answer is a gap already.
-      const answers = node?.children ?? [];
+      const answers = answersAt(rep, fen);
       if (!answers.length) return;
       let followed = false;
       for (const a of answers) {
-        const san = stripSan(a.san);
-        const n = next?.get(san) ?? 0;
+        const n = next.get(a.san) ?? 0;
         if (!n) continue;
         followed = true;
-        walk([...sans, san], a, n);
+        walk(a.fen, [...sans, a.san], n);
       }
       if (!followed) { if (sans.length) addCovered({ sans, games, untested: true }); else out.unmet = !out.noRep; }
     }
   };
 
-  walk([], rep, theirs.length);
+  walk(START_FEN, [], theirs.length);
   out.gaps.sort((a, b) => b.games - a.games || a.sans.length - b.sans.length);
   out.covered.sort((a, b) => b.games - a.games || b.sans.length - a.sans.length);
   out.gaps = out.gaps.slice(0, MAX_ROWS);

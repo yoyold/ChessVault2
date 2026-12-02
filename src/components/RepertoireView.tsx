@@ -9,9 +9,10 @@ import { loadGames, openGame, setView, toast, useStore } from '../lib/store';
 import { useBackClose } from '../lib/route';
 import { Modal } from './ui';
 import {
-  addLines, countMoves, createRep, DEFAULT_REP, deleteRep, ensureRep, gaps, loadRepById, OpeningCard, openingCards, prefixStats,
-  removeLine, renameRep, repName, repsOf, Side, sideName, suggestions,
+  addLines, countMoves, createRep, DEFAULT_REP, deleteRep, ensureRep, gaps, loadRepById, OpeningCard, openingCards, ownStats,
+  removeLine, renameRep, repIndex, repName, repsOf, Side, sideName, suggestions,
 } from '../lib/repertoire';
+import { indexState } from '../lib/posindex';
 import { NEW_PER_DAY, queueOf, review } from '../lib/training';
 import { Game, Node, stripSan } from '../lib/tree';
 
@@ -80,11 +81,14 @@ export function RepertoireView() {
   const game = sel?.game ?? null;
   const q = sel?.queue;
 
-  const stats = useMemo(() => prefixStats(games, side), [games, side, settings.me]);
-  // A line that any repertoire of this colour already holds is no suggestion any more.
-  const roots = useMemo(() => list.map(e => e.game?.root).filter((r): r is Node => !!r), [list]);
-  const sugg = useMemo(() => suggestions(stats, side, min, roots), [stats, side, min, roots]);
-  const gapList = useMemo(() => (game ? gaps(game.root, stats, side, min) : []), [game, stats, side, min]);
+  // Everything below reads positions, not move sequences, so a transposition counts as the same line.
+  const stats = useMemo(() => ownStats(games, side), [games, side, settings.me, indexState.version]);
+  // A line that any repertoire of this colour already holds is no suggestion any more …
+  const allIdx = useMemo(() => repIndex(list.map(e => e.game?.root).filter((r): r is Node => !!r)), [list]);
+  // … while the gaps belong to the repertoire that is open.
+  const selIdx = useMemo(() => repIndex(game ? [game.root] : []), [game]);
+  const sugg = useMemo(() => suggestions(stats, side, min, allIdx), [stats, side, min, allIdx]);
+  const gapList = useMemo(() => gaps(selIdx, stats, side, min), [selIdx, stats, side, min]);
   const count = useMemo(() => (game ? countMoves(game.root, side) : { own: 0, lines: 0 }), [game, side]);
 
   // The trainer takes over the whole view, so going back ends it instead of leaving the repertoire.
@@ -202,6 +206,9 @@ export function RepertoireView() {
                   </select>
                   {sugg.length > 1 && <button className="btn small" onClick={() => add(sugg.map(s => s.sans))}>Alle übernehmen</button>}
                 </div>
+                {indexState.building && (
+                  <div className="muted small pad">Stellungsindex wird noch aufgebaut ({indexState.done}/{indexState.total}) – Lücken und Vorschläge sind noch unvollständig.</div>
+                )}
                 {sugg.map((s, i) => (
                   <div key={i} className="rep-line">
                     <span className="ellip" title={lineText(s.sans)}>{lineText(s.sans)}</span>
@@ -212,7 +219,7 @@ export function RepertoireView() {
                 {!sugg.length && (
                   <div className="muted pad">
                     {!hasNames ? <>Trage zuerst deine <span className="link" onClick={() => setView('settings')}>Spielernamen</span> ein, damit deine Partien erkannt werden.</>
-                      : stats.size ? 'Keine weiteren Vorschläge – deine Repertoires decken deine häufigsten Varianten ab.'
+                      : stats.games ? 'Keine weiteren Vorschläge – deine Repertoires decken deine häufigsten Varianten ab.'
                         : `Keine eigenen Partien mit ${sideName(side)} gefunden.`}
                   </div>
                 )}
