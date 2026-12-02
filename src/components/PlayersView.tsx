@@ -3,10 +3,12 @@ import type { GameMeta } from '../lib/db';
 import { nameKey } from '../lib/meta';
 import { dossier, playerIndex, scoreOf, type Dossier, type Tally } from '../lib/players';
 import { prepare, type PrepLine, type PrepSide } from '../lib/prep';
-import { addLines, ensureRep, prefixStats, sideName, type Side } from '../lib/repertoire';
+import { addLines, mergeRoots, prefixStats, sideName, targetRep, type Side } from '../lib/repertoire';
+import type { Node } from '../lib/tree';
 import { nGames, resultLabel } from '../lib/filter';
 import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, toast, useStore, type Filter } from '../lib/store';
-import { lineText, useRepertoire } from './RepertoireView';
+import { lineText, useRepertoires } from './RepertoireView';
+import { RepPick } from './RepPick';
 import { PoolSwitch } from './PoolSwitch';
 import { RatingChart, WdlBar } from './ui';
 
@@ -34,14 +36,15 @@ export function PlayersView() {
 function PlayerIndex() {
   const { games, settings } = useStore();
   const [q, setQ] = useState('');
-  const rows = useMemo(() => playerIndex(games, myNames().map(nameKey)), [games, settings.me]);
+  // The list is the opponents' – the owner's own names are left out of it.
+  const rows = useMemo(() => playerIndex(games, myNames().map(nameKey)).filter(r => !r.own), [games, settings.me]);
   const needle = nameKey(q.trim());
   const hits = needle ? rows.filter(r => r.key.includes(needle)) : rows;
 
   if (!games.length) return (
     <div className="view"><div className="welcome">
-      <h1>Spieler</h1>
-      <p className="muted">Sobald Partien in der Datenbank sind, steht hier jeder Name daraus – mit Bilanz, Eröffnungen und Elo-Verlauf.</p>
+      <h1>Gegner</h1>
+      <p className="muted">Sobald Partien in der Datenbank sind, steht hier jeder Gegner daraus – mit deiner Bilanz gegen ihn, seinen Eröffnungen und seinem Elo-Verlauf.</p>
       <div className="row"><button className="btn primary big" onClick={() => setView('db')}>Zur Datenbank</button></div>
     </div></div>
   );
@@ -49,31 +52,31 @@ function PlayerIndex() {
   return (
     <div className="view stats players">
       <div className="toolbar">
-        <h1>Spieler</h1>
+        <h1>Gegner</h1>
         <span className="grow" />
         <PoolSwitch />
         <input className="player-search" value={q} placeholder="Name suchen …" onChange={e => setQ(e.target.value)} />
       </div>
       <div className="card">
         <div className="exp-sub" style={{ borderTop: 0 }}>
-          {hits.length.toLocaleString('de')} von {rows.length.toLocaleString('de')} Spielern
+          {hits.length.toLocaleString('de')} von {rows.length.toLocaleString('de')} Gegnern
           {hits.length > INDEX_LIMIT ? ` · die ersten ${INDEX_LIMIT} – Suche einschränken` : ''}
         </div>
         <table className="exp-table">
           <thead><tr>
             <th>Name</th><th className="num">Partien</th><th>Sieg / Remis / Niederlage</th>
-            <th className="num hide-phone">Score</th><th className="num" title="Dein Score gegen diesen Spieler">Gegen mich</th>
+            <th className="num hide-phone" title="Score dieses Gegners in allen seinen Partien">Score</th><th className="num" title="Dein Score gegen diesen Gegner">Gegen mich</th>
             <th className="num hide-phone" title="Höchste Elo in der Datenbank">Elo</th><th className="num hide-phone">Zeitraum</th>
           </tr></thead>
           <tbody>
             {hits.slice(0, INDEX_LIMIT).map(r => (
               <tr key={r.key} onClick={() => setPlayer(r.name)} title="Dossier öffnen">
-                <td className="ellip">{r.name}{r.own && <span className="own-tag">du</span>}</td>
+                <td className="ellip">{r.name}</td>
                 <td className="num">{r.games.toLocaleString('de')}</td>
                 <td><WdlBar w={r.t.w} d={r.t.d} b={r.t.l} /></td>
                 <td className="num hide-phone">{r.t.n ? scoreOf(r.t) + ' %' : '–'}</td>
                 <td className="num" title={r.vs.n ? `+${r.vs.w} =${r.vs.d} −${r.vs.l} aus deiner Sicht` : 'Noch nie gegeneinander gespielt'}>
-                  {r.own ? '–' : r.vs.n ? <b>{scoreOf(r.vs)} %</b> : <span className="muted">–</span>}
+                  {r.vs.n ? <b>{scoreOf(r.vs)} %</b> : <span className="muted">–</span>}
                 </td>
                 <td className="num hide-phone">{r.elo || '–'}</td>
                 <td className="num hide-phone">{span(r.from, r.to)}</td>
@@ -81,7 +84,7 @@ function PlayerIndex() {
             ))}
           </tbody>
         </table>
-        {!hits.length && <div className="muted pad">Kein Spieler passt zur Suche.</div>}
+        {!hits.length && <div className="muted pad">Kein Gegner passt zur Suche.</div>}
       </div>
     </div>
   );
@@ -101,7 +104,7 @@ function PlayerDossier({ name }: { name: string }) {
 
   const head = (
     <div className="toolbar">
-      <button className="btn small" onClick={() => setPlayer(null)}>‹ Alle Spieler</button>
+      <button className="btn small" onClick={() => setPlayer(null)}>‹ Alle Gegner</button>
       <h1 className="ellip">{d.name}</h1>
       <span className="grow" />
       <PoolSwitch />
@@ -276,15 +279,19 @@ function Overview({ d, filterName, me }: { d: Dossier; filterName: string; me: s
 function Preparation({ d, filterName }: { d: Dossier; filterName: string }) {
   const { games, settings } = useStore();
   const [min, setMin] = useState(1);
-  const white = useRepertoire('w');
-  const black = useRepertoire('b');
+  const { list, loading } = useRepertoires();
+  // Every repertoire of a colour counts as one here: an answer in any of them is an answer.
+  const roots = useMemo(() => {
+    const of = (s: Side) => mergeRoots(list.filter(e => e.side === s).map(e => e.game?.root).filter((r): r is Node => !!r));
+    return { w: of('w'), b: of('b') };
+  }, [list]);
   const mine = useMemo(() => ({ w: prefixStats(games, 'w'), b: prefixStats(games, 'b') }), [games, settings.me]);
   const prep = useMemo(() => [
-    prepare({ games: d.games, key: d.key, side: 'w', rep: black.game?.root ?? null, mine: mine.b, min }),
-    prepare({ games: d.games, key: d.key, side: 'b', rep: white.game?.root ?? null, mine: mine.w, min }),
-  ], [d, black.game, white.game, mine, min]);
+    prepare({ games: d.games, key: d.key, side: 'w', rep: roots.b, mine: mine.b, min }),
+    prepare({ games: d.games, key: d.key, side: 'b', rep: roots.w, mine: mine.w, min }),
+  ], [d, roots, mine, min]);
 
-  if (white.loading || black.loading) return <div className="muted pad">Lade Repertoire …</div>;
+  if (loading) return <div className="muted pad">Lade Repertoire …</div>;
   return (
     <>
       <div className="row prep-bar">
@@ -304,12 +311,21 @@ function Preparation({ d, filterName }: { d: Dossier; filterName: string }) {
 function PrepBlock({ p, d, filterName }: { p: PrepSide; d: Dossier; filterName: string }) {
   const repSide: Side = p.side === 'w' ? 'b' : 'w';
   const [covered, setCovered] = useState(false);
+  // Which repertoire the line goes into, asked for as soon as this colour has more than one.
+  const [pick, setPick] = useState<{ lines: string[][]; board?: string[] } | null>(null);
 
-  const add = async (lines: string[][]) => {
-    const n = await addLines(repSide, lines);
-    toast(n ? `${n} ${n === 1 ? 'Zug' : 'Züge'} ins ${sideName(repSide)}-Repertoire übernommen.` : 'Diese Züge stehen schon im Repertoire.');
+  const run = async (id: number, lines: string[][], board?: string[]) => {
+    const n = await addLines(id, lines);
+    if (board) { openGame(id, undefined, board); return; }
+    toast(n ? `${n} ${n === 1 ? 'Zug' : 'Züge'} ins Repertoire übernommen.` : 'Diese Züge stehen schon im Repertoire.');
   };
-  const atBoard = async (sans: string[]) => { await addLines(repSide, [sans]); openGame(await ensureRep(repSide), undefined, sans); };
+  const take = async (lines: string[][], board?: string[]) => {
+    const id = await targetRep(repSide);
+    if (id == null) setPick({ lines, board });
+    else await run(id, lines, board);
+  };
+  const add = (lines: string[][]) => take(lines);
+  const atBoard = (sans: string[]) => take([sans], sans);
 
   const row = (l: PrepLine, key: string, gap: boolean) => {
     // The line up to its last move stays muted, the move itself carries it; a Black move needs no
@@ -348,6 +364,10 @@ function PrepBlock({ p, d, filterName }: { p: PrepSide; d: Dossier; filterName: 
       )}
       {p.unmet && (
         <div className="muted pad">Keine Partie von {d.name} mit {sideName(p.side)} beginnt mit deinem Repertoirezug – nichts zu vergleichen.</div>
+      )}
+      {pick && (
+        <RepPick side={repSide} lead={`${lineText(pick.lines[0])} – in welches deiner ${sideName(repSide)}-Repertoires?`}
+          onPick={id => { const x = pick; setPick(null); run(id, x.lines, x.board); }} onClose={() => setPick(null)} />
       )}
       {p.gaps.map((l, i) => row(l, 'g' + i, true))}
       {!p.gaps.length && !p.noRep && !p.unmet && (
