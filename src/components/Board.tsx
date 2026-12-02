@@ -42,6 +42,7 @@ export function Board(p: BoardProps) {
         brushes: {
           engine: { key: 'engine', color: '#2f8f88', opacity: 0.6, lineWidth: 9 },
           better: { key: 'better', color: '#4c8a50', opacity: 0.75, lineWidth: 9 },
+          threat: { key: 'threat', color: '#cf5546', opacity: 0.65, lineWidth: 9 },
         } as any,
       },
       highlight: { lastMove: true, check: true },
