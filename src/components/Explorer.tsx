@@ -9,7 +9,9 @@ import { nGames, resultLabel } from '../lib/filter';
  * Opening tree from the user's own database, by position: which moves were played from the current
  * position, whatever move order led to it?
  */
-export function Explorer({ fen, fens, standard, onPlay }: { fen: string; fens: string[]; standard: boolean; onPlay: (san: string) => void }) {
+export function Explorer({ fen, fens, standard, onPlay, onReport }: {
+  fen: string; fens: string[]; standard: boolean; onPlay: (san: string) => void; onReport?: () => void;
+}) {
   const { games } = useStore();
   const data = useMemo(() => {
     const byId = new Map(games.map(g => [g.id!, g]));
@@ -41,6 +43,7 @@ export function Explorer({ fen, fens, standard, onPlay }: { fen: string; fens: s
         <span className="muted">
           {nGames(data.total)} in deiner Datenbank
           {data.total > 0 && <> · <span className="link" onClick={() => { setFilter({ ...emptyFilter(), fen }); setView('db'); }}>in der Datenbank zeigen</span></>}
+          {onReport && <> · <span className="link" onClick={onReport} title="Alles, was deine Datenbank über diese Stellung weiß">Eröffnungsreport</span></>}
         </span>
         {indexState.building && <span className="muted small">Stellungsindex wird aufgebaut ({indexState.done}/{indexState.total}) …</span>}
       </div>

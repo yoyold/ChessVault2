@@ -9,6 +9,7 @@ import { Explorer } from './Explorer';
 import { MasterExplorer } from './MasterExplorer';
 import { Tablebase } from './Tablebase';
 import { BoardEditor } from './BoardEditor';
+import { OpeningReport } from './OpeningReport';
 import { DateInput, Field, Modal, useMedia, useWheelNav } from './ui';
 import { useBackClose } from '../lib/route';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
@@ -120,6 +121,7 @@ export function AnalysisView() {
   const [editHeaders, setEditHeaders] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
   const [editor, setEditor] = useState(false);
+  const [orep, setOrep] = useState(false);
   // "Drohung": the engine analyses the position with the other side to move instead of the real one.
   const [threat, setThreat] = useState(false);
   // Autoplay steps down the main line of the current position on its own.
@@ -273,6 +275,18 @@ export function AnalysisView() {
     const n = addMove(cur, mv);
     if (!n) return;
     if (cur.children.length !== before) s.dirty = true;
+    go(n);
+  };
+  /** Plays a sequence of moves from the current position – a line picked out of the opening report. */
+  const playLine = (sans: string[]) => {
+    let n = state.session.cur;
+    for (const san of sans) {
+      const before = n.children.length;
+      const next = addMove(n, san);
+      if (!next) break;
+      if (n.children.length !== before) state.session.dirty = true;
+      n = next;
+    }
     go(n);
   };
   const onBoardMove = (from: string, to: string) => {
@@ -526,6 +540,7 @@ export function AnalysisView() {
       <button onClick={() => setEditHeaders(true)}>Partiedaten bearbeiten</button>
       {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire</button>}
       {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire</button>}
+      <button onClick={() => setOrep(true)}>Eröffnungsreport zur Stellung …</button>
       <button onClick={() => { setFilter({ ...emptyFilter(), fen: cur.fen }); setView('db'); }}>Partien mit dieser Stellung suchen</button>
       <button onClick={() => ownAllVariations()}>Alle Varianten als eigene markieren</button>
       <button onClick={() => stripAll('comments')}>Alle Kommentare entfernen</button>
@@ -736,7 +751,7 @@ export function AnalysisView() {
             </div>
           )}
 
-          {tab === 'explorer' && <Explorer fen={cur.fen} fens={fens} standard={standard} onPlay={san => play(san)} />}
+          {tab === 'explorer' && <Explorer fen={cur.fen} fens={fens} standard={standard} onPlay={san => play(san)} onReport={() => setOrep(true)} />}
           {tab === 'masters' && <MasterExplorer fen={cur.fen} fens={fens} standard={standard} onPlay={san => play(san)} />}
           {tab === 'tb' && <Tablebase fen={cur.fen} onPlay={san => play(san)} />}
           {tab === 'time' && <TimeUsage key={root.id} line={line} cur={cur} onSelect={go} />}
@@ -788,6 +803,7 @@ export function AnalysisView() {
       {editHeaders && <HeaderDialog onClose={() => setEditHeaders(false)} />}
       {pasteOpen && <PasteDialog onClose={() => setPasteOpen(false)} />}
       {editor && <BoardEditor fen={cur.fen} onClose={() => setEditor(false)} />}
+      {orep && <OpeningReport fen={cur.fen} fens={fens} standard={standard} onClose={() => setOrep(false)} onLine={playLine} />}
     </div>
   );
 }
