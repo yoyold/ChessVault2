@@ -7,6 +7,8 @@ import { MoveList } from './MoveList';
 import { EvalGraph } from './EvalGraph';
 import { Explorer } from './Explorer';
 import { MasterExplorer } from './MasterExplorer';
+import { Tablebase } from './Tablebase';
+import { BoardEditor } from './BoardEditor';
 import { DateInput, Field, Modal, useMedia, useWheelNav } from './ui';
 import { useBackClose } from '../lib/route';
 import { bump, saveReport, saveSession, setSettings, state, toast, useStore, openNewGame, openPgn } from '../lib/store';
@@ -24,8 +26,23 @@ import { TimeUsage } from './TimeUsage';
 import { TIME_NOTE_HEADER, fmtClock, hasTimes, moveTimes, parseTimeControl } from '../lib/clock';
 import { emptyFilter, setFilter, setView } from '../lib/store';
 import { validateFen } from 'chess.js';
+import { MAX_MEN, menOf } from '../lib/tablebase';
 
-type Tab = 'moves' | 'report' | 'explorer' | 'masters' | 'time' | 'note';
+type Tab = 'moves' | 'report' | 'explorer' | 'masters' | 'tb' | 'time' | 'note';
+
+/** One move per second and a bit – fast enough to follow a game, slow enough to read the moves. */
+const AUTOPLAY_MS = 1200;
+
+/**
+ * The same position with the other side to move – what the opponent would play if they were allowed to
+ * move twice. That is what "Drohung" shows. An en-passant right does not survive a passed move.
+ */
+function nullMoveFen(fen: string): string {
+  const p = fen.split(' ');
+  p[1] = p[1] === 'w' ? 'b' : 'w';
+  p[3] = '-';
+  return p.join(' ');
+}
 
 /** One move of an engine line: its label in the line and the position it leads to. */
 interface PvMove { label: string; fen: string; from: Key; to: Key }
@@ -102,6 +119,11 @@ export function AnalysisView() {
   useBackClose(!!menu, () => setMenu(null));
   const [editHeaders, setEditHeaders] = useState(false);
   const [pasteOpen, setPasteOpen] = useState(false);
+  const [editor, setEditor] = useState(false);
+  // "Drohung": the engine analyses the position with the other side to move instead of the real one.
+  const [threat, setThreat] = useState(false);
+  // Autoplay steps down the main line of the current position on its own.
+  const [playing, setPlaying] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const ctl = useRef<{ cancelled: boolean; job?: Job } | null>(null);
   const [engineError, setEngineError] = useState(false);
@@ -259,16 +281,25 @@ export function AnalysisView() {
     else play({ from, to });
   };
 
+  // The keyboard handler is bound once; the shortcuts that act on React state reach it through this ref.
+  const keys = useRef<{ auto: () => void; threat: () => void }>({ auto: () => {}, threat: () => {} });
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      // A focused button answers the space bar itself – otherwise it would be pressed and the playback
+      // toggled at once, which cancels out on the autoplay button.
+      if (e.key === ' ' && (t.tagName === 'BUTTON' || t.tagName === 'SUMMARY' || t.tagName === 'A')) return;
       const c = state.session.cur;
       if (e.key === 'ArrowLeft') go(c.parent);
       else if (e.key === 'ArrowRight') go(c.children[0]);
       else if (e.key === 'ArrowUp' || e.key === 'Home') go(state.session.game.root);
       else if (e.key === 'ArrowDown' || e.key === 'End') go(lastOfLine(c));
       else if (e.key === 'f') { state.session.orientation = state.session.orientation === 'white' ? 'black' : 'white'; bump(); }
+      else if (e.key === ' ') keys.current.auto();
+      else if (e.key === 'd') keys.current.threat();
+      else if (e.key === 'e') setSettings({ engineOn: !state.settings.engineOn });
       else return;
       e.preventDefault();
     };
@@ -285,20 +316,44 @@ export function AnalysisView() {
 
   // ----- Live-Engine -----
   const gameOver = chess.isGameOver();
+  // A passed move is only conceivable when the side to move is not in check.
+  const canThreat = !gameOver && !chess.isCheck() && settings.engineOn && !progress;
+  const threatOn = threat && canThreat;
+  const anaFen = threatOn ? nullMoveFen(cur.fen) : cur.fen;
   useEffect(() => {
     setLines([]);
     setPeek(null);
     if (!settings.engineOn || progress || gameOver) return;
     let last = 0;
     let timer: any;
-    const { job, done } = engine.analyze(cur.fen, { depth: 26, multipv: settings.multipv }, ls => {
+    const { job, done } = engine.analyze(anaFen, { depth: 26, multipv: settings.multipv }, ls => {
       const apply = () => { last = Date.now(); setLines(ls.slice()); };
       clearTimeout(timer);
       if (Date.now() - last > 150) apply(); else timer = setTimeout(apply, 150);
     });
     done.catch(() => setEngineError(true));
     return () => { clearTimeout(timer); job.cancel(); };
-  }, [cur.fen, settings.engineOn, settings.multipv, !!progress, gameOver]);
+  }, [anaFen, settings.engineOn, settings.multipv, !!progress, gameOver]);
+
+  // ----- Autoplay -----
+  useEffect(() => {
+    if (!playing) return;
+    const id = setInterval(() => {
+      const n = state.session.cur.children[0];
+      if (n) go(n); else setPlaying(false); // the end of the line stops the playback
+    }, AUTOPLAY_MS);
+    return () => clearInterval(id);
+  }, [playing]);
+  // another game on the board – or a report being computed – stops the playback and the threat mode
+  useEffect(() => { setPlaying(false); setThreat(false); }, [root.id, !!progress]);
+  const toggleAuto = () => {
+    if (playing) { setPlaying(false); return; }
+    const sess = state.session;
+    if (!sess.game.root.children.length) { toast('Die Partie enthält noch keine Züge.'); return; }
+    if (!sess.cur.children.length) go(sess.game.root); // at the end it starts over from the beginning
+    setPlaying(true);
+  };
+  keys.current = { auto: toggleAuto, threat: () => { if (canThreat) setThreat(t => !t); } };
 
   // ----- Report -----
   const runReport = async () => {
@@ -322,12 +377,15 @@ export function AnalysisView() {
   useEffect(() => () => cancelReport(), []);
 
   // ----- Evaluation, arrows, badge -----
-  const evalNow = lines[0] ?? (report && posIdx >= 0 ? report.evals[posIdx] : undefined);
+  // In threat mode the engine lines belong to a position that is not on the board, so the bar keeps to
+  // the report's verdict for the real one.
+  const fromReport = report && posIdx >= 0 ? report.evals[posIdx] : undefined;
+  const evalNow = threatOn ? fromReport : lines[0] ?? fromReport;
   const terminal = chess.isCheckmate() ? { mate: turn === 'white' ? -0.5 : 0.5 } : gameOver ? { cp: 0 } : undefined;
   const shown = terminal ?? evalNow;
   const whitePct = winPct(shown);
   const shapes: DrawShape[] = [];
-  if (lines[0]?.pv[0]) shapes.push({ orig: lines[0].pv[0].slice(0, 2) as Key, dest: lines[0].pv[0].slice(2, 4) as Key, brush: 'engine' });
+  if (lines[0]?.pv[0]) shapes.push({ orig: lines[0].pv[0].slice(0, 2) as Key, dest: lines[0].pv[0].slice(2, 4) as Key, brush: threatOn ? 'threat' : 'engine' });
   const better = report && posIdx > 0 && curMove && isError(curMove.cls) ? report.evals[posIdx - 1] : null;
   if (better?.best) shapes.push({ orig: better.best.slice(0, 2) as Key, dest: better.best.slice(2, 4) as Key, brush: 'better' });
   const badge = curMove && cur.uci ? { square: cur.uci.slice(2, 4), color: CLASS_INFO[curMove.cls].color, symbol: CLASS_INFO[curMove.cls].symbol } : null;
@@ -339,6 +397,9 @@ export function AnalysisView() {
   const bottom = s.orientation === 'white' ? 'White' : 'Black';
   const standard = root.fen === START_FEN;
   const fens = pathTo(cur).map(n => n.fen);
+  // The endgame tab only exists while the tablebase can answer; stepping back out of it closes the tab.
+  const tbOn = menOf(cur.fen) <= MAX_MEN;
+  useEffect(() => { if (!tbOn) setTab(t => (t === 'tb' ? 'moves' : t)); }, [tbOn]);
   // The code beside the game's name is our own classification of its main line, so that it cannot
   // contradict the opening named in the Eröffnungsbaum. The file's header stands in where we have none.
   const eco = (standard ? findOpening(line.slice(0, 36).map(n => n.fen))?.eco : '') || h.ECO;
@@ -369,9 +430,10 @@ export function AnalysisView() {
     </div>
   );
 
-  const pvLines = useMemo(() => lines.map(l => pvSan(cur.fen, l.pv)), [lines, cur.fen]);
+  const pvLines = useMemo(() => lines.map(l => pvSan(anaFen, l.pv)), [lines, anaFen]);
   const pv0 = pvLines[0] ?? null;
-  const playFirst = (l: PV) => { if (l.pv[0]) play({ from: l.pv[0].slice(0, 2), to: l.pv[0].slice(2, 4), promotion: l.pv[0][4] }); };
+  // A threat is not a legal move for the side on the board, so it cannot be played or stored.
+  const playFirst = (l: PV) => { if (!threatOn && l.pv[0]) play({ from: l.pv[0].slice(0, 2), to: l.pv[0].slice(2, 4), promotion: l.pv[0][4] }); };
   // The move the pointer rests on is held as a position in the lines, not as a copied position: the
   // engine keeps rewriting its lines, and the preview is meant to follow the move that is on screen.
   const peekMove = peek && pvLines[peek.line]?.moves[peek.move];
@@ -389,15 +451,26 @@ export function AnalysisView() {
           <input type="checkbox" checked={settings.engineOn} onChange={e => setSettings({ engineOn: e.target.checked })} />
           {!phone && <span>Stockfish</span>}
         </label>
-        <span className="engine-score">{progress ? '…' : formatScore(shown)}</span>
-        <span className="muted engine-depth">{progress ? 'Report läuft' : engineError ? 'Engine konnte nicht geladen werden' : lines[0] ? (phone ? `T${lines[0].depth}` : `Tiefe ${lines[0].depth}`) : settings.engineOn && !gameOver ? 'rechnet …' : ''}</span>
+        <span className="engine-score">{progress ? '…' : formatScore(threatOn ? lines[0] : shown)}</span>
+        <span className="muted engine-depth">{progress ? 'Report läuft' : engineError ? 'Engine konnte nicht geladen werden' : threatOn ? (phone ? 'Drohung' : `Drohung für ${turn === 'white' ? 'Schwarz' : 'Weiß'}`) : lines[0] ? (phone ? `T${lines[0].depth}` : `Tiefe ${lines[0].depth}`) : settings.engineOn && !gameOver ? 'rechnet …' : ''}</span>
         {phone && !pvOpen && engineOn && pv0 ? (
-          <span className="pv-moves pv-inline" onClick={() => playFirst(lines[0])} title="Antippen, um den ersten Zug auszuführen">{pv0.text}</span>
+          <span className="pv-moves pv-inline" onClick={() => playFirst(lines[0])} title={threatOn ? 'Drohung – dieser Zug ist jetzt nicht möglich' : 'Antippen, um den ersten Zug auszuführen'}>{pv0.text}</span>
         ) : <span className="grow" />}
         {(!phone || pvOpen) && (
           <select value={settings.multipv} onChange={e => setSettings({ multipv: +e.target.value })} title="Anzahl Varianten">
             {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>{n} {n === 1 ? 'Variante' : 'Varianten'}</option>)}
           </select>
+        )}
+        {(!phone || pvOpen) && (
+          <button
+            className={'btn small thr' + (threatOn ? ' on' : '')}
+            disabled={!canThreat}
+            title={!settings.engineOn ? 'Dafür muss Stockfish eingeschaltet sein'
+              : gameOver ? 'Die Partie ist zu Ende'
+              : chess.isCheck() ? 'Im Schach gibt es keine Drohung – der König muss zuerst aus dem Schach'
+              : 'Zeigt, was der Gegner vorhat, wenn er am Zug wäre (D)'}
+            onClick={() => setThreat(!threat)}
+          >⚡ Drohung</button>
         )}
         {phone && (
           <button
@@ -408,12 +481,17 @@ export function AnalysisView() {
           >{pvOpen ? '▴' : '▾'}</button>
         )}
       </div>
+      {threatOn && (!phone || pvOpen) && (
+        <div className="threat-note">
+          ⚡ Drohung: {turn === 'white' ? 'Schwarz' : 'Weiß'} ist nicht am Zug – die Züge unten zeigen nur, was dort vorbereitet wird.
+        </div>
+      )}
       {engineOn && (!phone || pvOpen) && lines.map((l, i) => (
         <div
           key={i}
-          className="pv"
+          className={'pv' + (threatOn ? ' pv-threat' : '')}
           onClick={() => playFirst(l)}
-          title="Klicken, um den ersten Zug auszuführen"
+          title={threatOn ? 'Drohung – diese Züge sind jetzt nicht möglich' : 'Klicken, um den ersten Zug auszuführen'}
           onMouseLeave={phone ? undefined : () => setPeek(null)}
         >
           <span className="pv-score">{formatScore(l)}</span>
@@ -428,7 +506,7 @@ export function AnalysisView() {
               </React.Fragment>
             ))}
           </span>
-          <button className="pv-add" title="Als Engine-Variante in die Partie übernehmen" onClick={e => { e.stopPropagation(); insertEngineLine(l); }}>+ Variante</button>
+          {!threatOn && <button className="pv-add" title="Als Engine-Variante in die Partie übernehmen" onClick={e => { e.stopPropagation(); insertEngineLine(l); }}>+ Variante</button>}
         </div>
       ))}
       {peekMove && (
@@ -452,6 +530,8 @@ export function AnalysisView() {
       <button onClick={() => ownAllVariations()}>Alle Varianten als eigene markieren</button>
       <button onClick={() => stripAll('comments')}>Alle Kommentare entfernen</button>
       <button onClick={() => stripAll('variations')}>Alle Varianten entfernen</button>
+      {phone && <button onClick={toggleAuto}>{playing ? 'Wiedergabe anhalten' : 'Partie abspielen'}</button>}
+      <button onClick={() => setEditor(true)}>Stellung aufbauen …</button>
       <button onClick={() => openNewGame()}>Neue Partie / leeres Brett</button>
       <button onClick={() => setPasteOpen(true)}>PGN oder FEN einfügen …</button>
       <button onClick={() => { navigator.clipboard.writeText(serializeGame(s.game)); toast('PGN kopiert.'); }}>PGN kopieren</button>
@@ -503,6 +583,12 @@ export function AnalysisView() {
           <button className="btn" onClick={() => go(cur.parent)} title="Zurück (← oder Mausrad)">◀</button>
           <button className="btn" onClick={() => go(cur.children[0])} title="Vor (→ oder Mausrad)">▶</button>
           <button className="btn" onClick={() => go(lastOfLine(cur))} title="Ende (↓)">⏭</button>
+          <button
+            className={'btn' + (playing ? ' on' : '')}
+            onClick={toggleAuto}
+            disabled={!root.children.length}
+            title={playing ? 'Wiedergabe anhalten (Leertaste)' : 'Partie abspielen (Leertaste)'}
+          >{playing ? '⏸ Pause' : '▶ Abspielen'}</button>
           <span className="grow" />
           <button className="btn" onClick={() => { s.orientation = s.orientation === 'white' ? 'black' : 'white'; bump(); }} title="Brett drehen (F)">⇅ Drehen</button>
         </div>}
@@ -534,6 +620,7 @@ export function AnalysisView() {
             <button className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>Report</button>
             <button className={tab === 'explorer' ? 'on' : ''} onClick={() => setTab('explorer')}>Eröffnungsbaum</button>
             <button className={tab === 'masters' ? 'on' : ''} onClick={() => setTab('masters')}>Meister</button>
+            {tbOn && <button className={tab === 'tb' ? 'on' : ''} onClick={() => setTab('tb')} title={`Fehlerfreies Endspiel aus der Tablebase (bis ${MAX_MEN} Steine)`}>Endspiel</button>}
             <button className={tab === 'time' ? 'on' : ''} onClick={() => setTab('time')}>Zeit{hasTimes(line) || h[TIME_NOTE_HEADER] ? ' •' : ''}</button>
             <button className={tab === 'note' ? 'on' : ''} onClick={() => setTab('note')}>Notiz{noteFor(cur.fen) ? ' •' : ''}</button>
           </div>
@@ -651,6 +738,7 @@ export function AnalysisView() {
 
           {tab === 'explorer' && <Explorer fen={cur.fen} fens={fens} standard={standard} onPlay={san => play(san)} />}
           {tab === 'masters' && <MasterExplorer fen={cur.fen} fens={fens} standard={standard} onPlay={san => play(san)} />}
+          {tab === 'tb' && <Tablebase fen={cur.fen} onPlay={san => play(san)} />}
           {tab === 'time' && <TimeUsage key={root.id} line={line} cur={cur} onSelect={go} />}
           {tab === 'note' && <PositionNote fen={cur.fen} />}
         </div>
@@ -699,6 +787,7 @@ export function AnalysisView() {
       )}
       {editHeaders && <HeaderDialog onClose={() => setEditHeaders(false)} />}
       {pasteOpen && <PasteDialog onClose={() => setPasteOpen(false)} />}
+      {editor && <BoardEditor fen={cur.fen} onClose={() => setEditor(false)} />}
     </div>
   );
 }
