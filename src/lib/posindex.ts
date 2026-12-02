@@ -59,6 +59,7 @@ async function keysFromPgn(id: number): Promise<Float64Array> {
 export async function syncIndex(games: GameMeta[]) {
   if (running) { pending = games; return; }
   running = true;
+  const before = indexState.version;
   try {
     if (!loaded) {
       for (const r of await db.posidx.toArray()) index.set(r.id, { sig: r.sig, keys: r.keys });
@@ -89,7 +90,7 @@ export async function syncIndex(games: GameMeta[]) {
       }
       if (batch.length) await db.posidx.bulkPut(batch);
       indexState.building = false; indexState.version++; notify();
-    } else if (gone.length) notify();
+    } else if (indexState.version !== before) notify(); // loading the stored index counts too
   } finally {
     running = false;
     if (pending) { const next = pending; pending = null; syncIndex(next); }

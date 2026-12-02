@@ -19,7 +19,9 @@ The user interface is in German.
 - **Background analysis**: reports for many games while you keep working.
 - **Repertoire**: opening repertoires per colour – several of them where a colour plays several openings, each under a name of its own
   („London“, „Damengambit“). They are built from suggestions out of your own games, on the board, or by adding the current line, and each
-  shows its gaps (opponent moves it has no answer to). Gaps, suggestions and the preparation read positions rather than move sequences, so a
+  shows its gaps (opponent moves it has no answer to). The suggestions come grouped by opening – every opening you play often enough with
+  that colour, not just your most frequent one – and a group can be taken over as a repertoire of its own; groups your repertoires already
+  cover stay folded away. Gaps, suggestions and the preparation read positions rather than move sequences, so a
   line the repertoire answers under another move order counts as covered and is not offered twice. Taking a line over from the board or from the preparation asks which repertoire it
   goes into.
 - **Opening trainer**: quizzes your repertoire moves on the same spaced-repetition schedule.
