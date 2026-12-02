@@ -12,6 +12,7 @@ const ICONS: Record<string, string> = {
   settings: 'M3 6h7m5 0h2M3 14h2m5 0h7M12.5 4v4M7.5 12v4',
   home: 'M3 9.5L10 4l7 5.5V17h-4.5v-4.5h-5V17H3z',
   target: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0zM13 10a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM10 10h.01',
+  user: 'M13 7a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM4.5 17c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5',
   search: 'M13 8.5a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0zM12 12l5 5',
   more: 'M4 6h12M4 10h12M4 14h12',
   filter: 'M3 4.5h14l-5.5 6.2V16l-3-1.6v-3.7z',
@@ -152,4 +153,40 @@ export function useWheelNav(
     el.addEventListener('wheel', h, { passive: false });
     return () => el.removeEventListener('wheel', h);
   }, [ref, enabled]);
+}
+
+/** A rating curve: one point per game with a known rating, hovering names the date and the rating. */
+export function RatingChart({ pts }: { pts: { t: number; elo: number }[] }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const W = 900, H = 200, P = 6;
+  const min = Math.min(...pts.map(p => p.elo)), max = Math.max(...pts.map(p => p.elo));
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  const x = (p: { t: number }, i: number) => (t1 > t0 ? P + ((p.t - t0) / (t1 - t0)) * (W - 2 * P) : P + (i / (pts.length - 1)) * (W - 2 * P));
+  const y = (e: number) => (max > min ? H - P - ((e - min) / (max - min)) * (H - 2 * P) : H / 2);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(p, i).toFixed(1)},${y(p.elo).toFixed(1)}`).join(' ');
+  const h = hover != null ? pts[hover] : null;
+  return (
+    <div className="rating">
+      <div className="rating-y"><span>{max}</span><span>{min}</span></div>
+      <div className="rating-plot">
+        <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
+          onMouseMove={e => {
+            const r = e.currentTarget.getBoundingClientRect();
+            const px = ((e.clientX - r.left) / r.width) * W;
+            let best = 0, bd = Infinity;
+            pts.forEach((p, i) => { const dd = Math.abs(x(p, i) - px); if (dd < bd) { bd = dd; best = i; } });
+            setHover(best);
+          }}
+          onMouseLeave={() => setHover(null)}>
+          <path d={d} className="rating-line" vectorEffect="non-scaling-stroke" />
+          {h && <line x1={x(h, hover!)} x2={x(h, hover!)} y1={0} y2={H} className="eg-cur" vectorEffect="non-scaling-stroke" />}
+        </svg>
+        <div className="rating-x">
+          <span>{new Date(t0).toLocaleDateString('de')}</span>
+          <span className="strong">{h ? `${new Date(h.t).toLocaleDateString('de')}: ${h.elo}` : `aktuell ${pts[pts.length - 1].elo}`}</span>
+          <span>{new Date(t1).toLocaleDateString('de')}</span>
+        </div>
+      </div>
+    </div>
+  );
 }

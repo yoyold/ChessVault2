@@ -1,0 +1,248 @@
+import { useMemo, useState } from 'react';
+import type { GameMeta } from '../lib/db';
+import { nameKey } from '../lib/meta';
+import { dossier, playerIndex, scoreOf, type Tally } from '../lib/players';
+import { nGames, resultLabel } from '../lib/filter';
+import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, useStore, type Filter } from '../lib/store';
+import { PoolSwitch } from './PoolSwitch';
+import { RatingChart, WdlBar } from './ui';
+
+/** How many rows the index shows at once; a bigger database is narrowed down by the search instead. */
+const INDEX_LIMIT = 300;
+/** Openings per colour in the dossier. */
+const OPENINGS = 10;
+/** Games in a list before "mehr anzeigen". */
+const PAGE = 40;
+
+const span = (from: number, to: number) => (!from ? '' : from === to ? String(from) : `${from}–${to}`);
+const shortDate = (d: string) => d.replace(/\.\?\?/g, '').replace('????', '?');
+
+const drill = (p: Partial<Filter>) => { setFilter({ ...emptyFilter(), ...p }); setView('db'); };
+
+export function PlayersView() {
+  const { player } = useStore();
+  // `key`: switching to another player starts the dossier over instead of keeping the tab and the
+  // number of games the one before it was showing.
+  return player ? <PlayerDossier key={player} name={player} /> : <PlayerIndex />;
+}
+
+// ---------- The index: every name in the database ----------
+
+function PlayerIndex() {
+  const { games, settings } = useStore();
+  const [q, setQ] = useState('');
+  const rows = useMemo(() => playerIndex(games, myNames().map(nameKey)), [games, settings.me]);
+  const needle = nameKey(q.trim());
+  const hits = needle ? rows.filter(r => r.key.includes(needle)) : rows;
+
+  if (!games.length) return (
+    <div className="view"><div className="welcome">
+      <h1>Spieler</h1>
+      <p className="muted">Sobald Partien in der Datenbank sind, steht hier jeder Name daraus – mit Bilanz, Eröffnungen und Elo-Verlauf.</p>
+      <div className="row"><button className="btn primary big" onClick={() => setView('db')}>Zur Datenbank</button></div>
+    </div></div>
+  );
+
+  return (
+    <div className="view stats players">
+      <div className="toolbar">
+        <h1>Spieler</h1>
+        <span className="grow" />
+        <PoolSwitch />
+        <input className="player-search" value={q} placeholder="Name suchen …" onChange={e => setQ(e.target.value)} />
+      </div>
+      <div className="card">
+        <div className="exp-sub" style={{ borderTop: 0 }}>
+          {hits.length.toLocaleString('de')} von {rows.length.toLocaleString('de')} Spielern
+          {hits.length > INDEX_LIMIT ? ` · die ersten ${INDEX_LIMIT} – Suche einschränken` : ''}
+        </div>
+        <table className="exp-table">
+          <thead><tr>
+            <th>Name</th><th className="num">Partien</th><th>Sieg / Remis / Niederlage</th>
+            <th className="num">Score</th><th className="num hide-phone" title="Höchste Elo in der Datenbank">Elo</th><th className="num hide-phone">Zeitraum</th>
+          </tr></thead>
+          <tbody>
+            {hits.slice(0, INDEX_LIMIT).map(r => (
+              <tr key={r.key} onClick={() => setPlayer(r.name)} title="Dossier öffnen">
+                <td className="ellip">{r.name}{r.own && <span className="own-tag">du</span>}</td>
+                <td className="num">{r.games.toLocaleString('de')}</td>
+                <td><WdlBar w={r.t.w} d={r.t.d} b={r.t.l} /></td>
+                <td className="num">{r.t.n ? scoreOf(r.t) + ' %' : '–'}</td>
+                <td className="num hide-phone">{r.elo || '–'}</td>
+                <td className="num hide-phone">{span(r.from, r.to)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!hits.length && <div className="muted pad">Kein Spieler passt zur Suche.</div>}
+      </div>
+    </div>
+  );
+}
+
+// ---------- The dossier of one player ----------
+
+function PlayerDossier({ name }: { name: string }) {
+  const { games, settings } = useStore();
+  const d = useMemo(() => dossier(games, name, myNames().map(nameKey)), [games, name, settings.me]);
+  const [tab, setTab] = useState<'all' | 'vs'>('all');
+  const [limit, setLimit] = useState(PAGE);
+  // The name filter of the database takes alternatives separated by semicolons, so a drill-down keeps
+  // every spelling of the name – otherwise the games written differently drop out.
+  const filterName = d.spellings.join('; ') || d.name;
+
+  const head = (
+    <div className="toolbar">
+      <button className="btn small" onClick={() => setPlayer(null)}>‹ Alle Spieler</button>
+      <h1 className="ellip">{d.name}</h1>
+      <span className="grow" />
+      <PoolSwitch />
+      {d.games.length > 0 && <button className="btn" onClick={() => drill({ white: filterName, ignoreColors: true })}>In der Datenbank zeigen</button>}
+    </div>
+  );
+
+  if (!d.games.length) return (
+    <div className="view">
+      {head}
+      <p className="muted pad">Keine Partien von {d.name} in dieser Datenbank – vielleicht liegen sie in der anderen Hälfte (OTB / Online).</p>
+    </div>
+  );
+
+  const list = tab === 'vs' && d.vs ? d.vs.games : d.games;
+  const sub = d.spellings.slice(1);
+
+  return (
+    <div className="view stats players">
+      {head}
+      <div className="player-meta muted small">
+        {nGames(d.games.length)}{d.open ? ` · ${d.open} laufend` : ''}
+        {span(d.from, d.to) ? ` · ${span(d.from, d.to)}` : ''}
+        {d.events.length ? ` · ${d.events.length} ${d.events.length === 1 ? 'Turnier' : 'Turniere'}` : ''}
+        {sub.length ? ` · auch geschrieben als ${sub.join(', ')}` : ''}
+      </div>
+
+      <div className="kpis">
+        <div className="kpi"><small>Bilanz</small><b>{scoreOf(d.total)} %</b><WdlBar w={d.total.w} d={d.total.d} b={d.total.l} /></div>
+        <div className="kpi"><small>Mit Weiß</small><b>{d.white.n ? scoreOf(d.white) + ' %' : '–'}</b>
+          <span className="muted small">{d.white.n ? `+${d.white.w} =${d.white.d} −${d.white.l}` : 'keine Partien'}</span></div>
+        <div className="kpi"><small>Mit Schwarz</small><b>{d.black.n ? scoreOf(d.black) + ' %' : '–'}</b>
+          <span className="muted small">{d.black.n ? `+${d.black.w} =${d.black.d} −${d.black.l}` : 'keine Partien'}</span></div>
+        {d.eloMax > 0 && (
+          <div className="kpi"><small>Elo höchste</small><b>{d.eloMax}</b>
+            <span className="muted small">{d.eloLast ? `zuletzt ${d.eloLast}` : ''}</span></div>
+        )}
+        {d.acc != null && (
+          <div className="kpi"><small>⌀ Genauigkeit</small><b>{d.acc.toFixed(1)} %</b>
+            <span className="muted small">aus {d.accN} {d.accN === 1 ? 'Report' : 'Reports'}{d.errPerGame != null ? ` · ${d.errPerGame.toFixed(1)} Fehler/Partie` : ''}</span></div>
+        )}
+        {d.vs && (
+          <div className="kpi" title="Dein Score gegen diesen Spieler">
+            <small>Deine Bilanz</small><b>{d.vs.t.n ? scoreOf(d.vs.t) + ' %' : '–'}</b>
+            <WdlBar w={d.vs.t.w} d={d.vs.t.d} b={d.vs.t.l} />
+          </div>
+        )}
+      </div>
+
+      {d.curve.length > 2 && <div className="card pad"><h3>Elo-Verlauf</h3><RatingChart pts={d.curve} /></div>}
+
+      <div className="grid2">
+        <OpeningTable title="Eröffnungen mit Weiß" rows={d.opW} onPick={op => drill({ white: filterName, ignoreColors: false, opening: op })} />
+        <OpeningTable title="Eröffnungen mit Schwarz" rows={d.opB} onPick={op => drill({ black: filterName, ignoreColors: false, opening: op })} />
+      </div>
+
+      <div className="grid2">
+        {d.events.length > 0 && (
+          <div className="card pad">
+            <h3>Turniere</h3>
+            <table className="exp-table">
+              <tbody>
+                {d.events.map(e => (
+                  <tr key={e.key} onClick={() => drill({ q: e.name, white: filterName, ignoreColors: true })}>
+                    <td className="ellip">{e.name}</td><td className="num">{e.last.slice(0, 4).replace('????', '')}</td>
+                    <td className="num">{e.t.n}</td><td><WdlBar w={e.t.w} d={e.t.d} b={e.t.l} /></td>
+                    <td className="num">{scoreOf(e.t)} %</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {d.byYear.length > 1 && (
+          <div className="card pad">
+            <h3>Nach Jahr</h3>
+            <table className="exp-table">
+              <tbody>
+                {d.byYear.map(y => (
+                  <tr key={y.year} onClick={() => drill({ white: filterName, ignoreColors: true, yearFrom: String(y.year), yearTo: String(y.year) })}>
+                    <td>{y.year}</td><td className="num">{y.t.n}</td><td><WdlBar w={y.t.w} d={y.t.d} b={y.t.l} /></td>
+                    <td className="num">{scoreOf(y.t)} %</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="exp-sub player-games-head" style={{ borderTop: 0 }}>
+          {d.vs ? (
+            <div className="seg">
+              <button className={tab === 'all' ? 'on' : ''} onClick={() => { setTab('all'); setLimit(PAGE); }}>Alle Partien <span className="muted">{d.games.length}</span></button>
+              <button className={tab === 'vs' ? 'on' : ''} onClick={() => { setTab('vs'); setLimit(PAGE); }}>Gegen mich <span className="muted">{d.vs.games.length}</span></button>
+            </div>
+          ) : <span>Partien</span>}
+        </div>
+        <div className="exp-games">
+          {list.slice(0, limit).map(g => <GameRow key={g.id} g={g} subject={d.key} mine={tab === 'vs'} name={d.name} />)}
+        </div>
+        {list.length > limit && (
+          <div className="pad"><button className="btn small" onClick={() => setLimit(limit + 4 * PAGE)}>Weitere {Math.min(4 * PAGE, list.length - limit)} anzeigen</button></div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OpeningTable({ title, rows, onPick }: { title: string; rows: { name: string; t: Tally }[]; onPick: (op: string) => void }) {
+  return (
+    <div className="card pad">
+      <h3>{title}</h3>
+      <table className="exp-table">
+        <thead><tr><th>Eröffnung</th><th className="num">Partien</th><th>Sieg / Remis / Niederlage</th><th className="num">Score</th></tr></thead>
+        <tbody>
+          {rows.slice(0, OPENINGS).map(r => (
+            <tr key={r.name} onClick={() => onPick(r.name === 'Unbekannt' ? '' : r.name)}>
+              <td className="ellip">{r.name}</td><td className="num">{r.t.n}</td>
+              <td><WdlBar w={r.t.w} d={r.t.d} b={r.t.l} /></td><td className="num">{scoreOf(r.t)} %</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!rows.length && <div className="muted">Keine Partien.</div>}
+    </div>
+  );
+}
+
+/**
+ * One game of the dossier. The result is coloured from the point of view the list is read with:
+ * the player's own in their game list, the owner's in the direct record.
+ */
+function GameRow({ g, subject, mine, name }: { g: GameMeta; subject: string; mine: boolean; name: string }) {
+  const white = nameKey(g.white) === subject;
+  const forWhite = mine ? !white : white; // whose result the colour stands for
+  const res = g.result === '*' ? null : g.result === '1/2-1/2' ? 'draw' : (g.result === '1-0') === forWhite ? 'win' : 'loss';
+  const elo = (n: number) => (n ? <span className="muted"> ({n})</span> : null);
+  return (
+    <div className="exp-game" onClick={() => openGame(g.id!)} title="Partie am Analysebrett öffnen">
+      <span className="ellip">
+        {white ? <b>{g.white}</b> : g.white}{elo(g.whiteElo)} – {white ? g.black : <b>{g.black}</b>}{elo(g.blackElo)}
+        <span className="muted"> · <span className="eco">{g.eco}</span>{g.opening}</span>
+      </span>
+      <span className="muted">
+        <span className={res ? `res mine ${res}` : 'res'} title={res ? (mine ? 'Ergebnis aus deiner Sicht' : `Ergebnis aus Sicht von ${name}`) : 'läuft noch'}>{resultLabel(g.result)}</span>
+        {' · '}{shortDate(g.date)}
+      </span>
+    </div>
+  );
+}
