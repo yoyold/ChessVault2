@@ -10,7 +10,7 @@ import { useBackClose } from '../lib/route';
 import { Modal } from './ui';
 import {
   addLines, countMoves, createRep, DEFAULT_REP, deleteRep, ensureRep, gaps, loadRepById, OpeningCard, openingCards, ownStats,
-  removeLine, renameRep, repIndex, repName, repsOf, Side, sideName, suggestions,
+  removeLine, renameRep, repIndex, repName, repsOf, Side, sideName, suggestionGroups, type SuggestionGroup,
 } from '../lib/repertoire';
 import { indexState } from '../lib/posindex';
 import { NEW_PER_DAY, queueOf, review } from '../lib/training';
@@ -75,6 +75,8 @@ export function RepertoireView() {
   const [menu, setMenu] = useState<{ path: string[]; x: number; y: number } | null>(null);
   // the name dialog, for a new repertoire ('new') or the open one ('rename')
   const [naming, setNaming] = useState<{ mode: 'new' | 'rename'; value: string } | null>(null);
+  // which suggestion blocks the user has opened or closed by hand; the rest follow their coverage
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const pathOf = (n: Node) => { const p: string[] = []; let x: Node | null = n; while (x && x.parent) { p.unshift(stripSan(x.san)); x = x.parent; } return p; };
   const { list, loading } = useRepertoires(side);
   const sel = list.find(e => e.id === repId) ?? list[0] ?? null;
@@ -83,11 +85,12 @@ export function RepertoireView() {
 
   // Everything below reads positions, not move sequences, so a transposition counts as the same line.
   const stats = useMemo(() => ownStats(games, side), [games, side, settings.me, indexState.version]);
-  // A line that any repertoire of this colour already holds is no suggestion any more …
-  const allIdx = useMemo(() => repIndex(list.map(e => e.game?.root).filter((r): r is Node => !!r)), [list]);
-  // … while the gaps belong to the repertoire that is open.
-  const selIdx = useMemo(() => repIndex(game ? [game.root] : []), [game]);
-  const sugg = useMemo(() => suggestions(stats, side, min, allIdx), [stats, side, min, allIdx]);
+  // Every repertoire of the colour as its own index: a suggestion that any of them holds is covered,
+  // and the one that holds it is named.
+  const idxs = useMemo(() => list.map(e => ({ id: e.id, name: e.name, idx: repIndex(e.game ? [e.game.root] : []) })), [list]);
+  // The gaps, in contrast, belong to the repertoire that is open.
+  const selIdx = useMemo(() => idxs.find(e => e.id === sel?.id)?.idx ?? repIndex([]), [idxs, sel]);
+  const groups = useMemo(() => suggestionGroups(stats, side, min, idxs), [stats, side, min, idxs]);
   const gapList = useMemo(() => gaps(selIdx, stats, side, min), [selIdx, stats, side, min]);
   const count = useMemo(() => (game ? countMoves(game.root, side) : { own: 0, lines: 0 }), [game, side]);
 
@@ -103,6 +106,13 @@ export function RepertoireView() {
     toast(n ? `${n} ${n === 1 ? 'Zug' : 'Züge'} ins Repertoire übernommen.` : 'Diese Züge sind schon im Repertoire.');
   };
   const edit = async (path?: string[]) => openGame(await target(), undefined, path);
+  /** A whole opening block as a repertoire of its own – that is what the extra trees are for. */
+  const asNewRep = async (g: SuggestionGroup) => {
+    const id = await createRep(side, g.name);
+    const n = await addLines(id, g.open.map(l => l.sans));
+    setRepId(id);
+    toast(`Repertoire „${g.name}“ mit ${n} ${n === 1 ? 'Zug' : 'Zügen'} angelegt.`);
+  };
   const saveName = async (name: string) => {
     if (!naming) return;
     setNaming(null);
@@ -204,22 +214,65 @@ export function RepertoireView() {
                   <select value={min} onChange={e => setMin(+e.target.value)} title="Mindestens so oft gespielt">
                     {[1, 2, 3, 5, 10].map(n => <option key={n} value={n}>ab {n} {n === 1 ? 'Partie' : 'Partien'}</option>)}
                   </select>
-                  {sugg.length > 1 && <button className="btn small" onClick={() => add(sugg.map(s => s.sans))}>Alle übernehmen</button>}
                 </div>
                 {indexState.building && (
                   <div className="muted small pad">Stellungsindex wird noch aufgebaut ({indexState.done}/{indexState.total}) – Lücken und Vorschläge sind noch unvollständig.</div>
                 )}
-                {sugg.map((s, i) => (
-                  <div key={i} className="rep-line">
-                    <span className="ellip" title={lineText(s.sans)}>{lineText(s.sans)}</span>
-                    <span className="num muted">{s.games}×</span>
-                    <button className="btn small" title={sel ? `In „${sel.name}“ übernehmen` : undefined} onClick={() => add([s.sans])}>Übernehmen</button>
-                  </div>
-                ))}
-                {!sugg.length && (
+                {groups.map(g => {
+                  // A block with open lines stands open, a fully covered one stays folded away.
+                  const open = folds[g.name] ?? g.open.length > 0;
+                  return (
+                    <div key={g.name} className="sugg-group">
+                      <button className="sugg-head" aria-expanded={open} title={open ? 'Zuklappen' : 'Aufklappen'}
+                        onClick={() => setFolds({ ...folds, [g.name]: !open })}>
+                        <span className="fold">{open ? '▾' : '▸'}</span>
+                        <span className="ellip"><b>{g.name}</b>{g.eco && <span className="muted"> {g.eco}</span>}</span>
+                        <span className="muted small">
+                          {g.open.length
+                            ? `${g.open.length} ${g.open.length === 1 ? 'Variante' : 'Varianten'} offen`
+                            : `abgedeckt · ${g.where.join(', ')}`}
+                        </span>
+                      </button>
+                      {open && (
+                        <>
+                          {g.open.map((l, i) => (
+                            <div key={i} className="rep-line">
+                              <span className="ellip" title={lineText(l.sans)}>{lineText(l.sans)}</span>
+                              <span className="num muted">{l.games}×</span>
+                              <button className="btn small" title={sel ? `In „${sel.name}“ übernehmen` : undefined} onClick={() => add([l.sans])}>Übernehmen</button>
+                            </div>
+                          ))}
+                          {g.covered.map((l, i) => (
+                            <div key={'c' + i} className="rep-line done">
+                              <span className="ellip muted" title={lineText(l.sans)}>{lineText(l.sans)}</span>
+                              <span className="num muted">{l.games}×</span>
+                              <span className="muted small ellip" title={`Schon in „${l.inRep}“`}>✓ {l.inRep}</span>
+                            </div>
+                          ))}
+                          {g.open.length > 0 && (
+                            <div className="sugg-acts">
+                              <span className="grow" />
+                              {g.open.length > 1 && (
+                                <button className="btn small" title={sel ? `Alle ${g.open.length} Varianten in „${sel.name}“ übernehmen` : undefined}
+                                  onClick={() => add(g.open.map(l => l.sans))}>
+                                  Alle übernehmen
+                                </button>
+                              )}
+                              <button className="btn small" title={`Ein eigenes ${sideName(side)}-Repertoire „${g.name}“ daraus anlegen`}
+                                onClick={() => asNewRep(g)}>
+                                Als neues Repertoire
+                              </button>
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+                {!groups.length && (
                   <div className="muted pad">
                     {!hasNames ? <>Trage zuerst deine <span className="link" onClick={() => setView('settings')}>Spielernamen</span> ein, damit deine Partien erkannt werden.</>
-                      : stats.games ? 'Keine weiteren Vorschläge – deine Repertoires decken deine häufigsten Varianten ab.'
+                      : stats.games ? 'Keine Vorschläge – in deinen Partien mit dieser Farbe kommt keine Variante oft genug vor.'
                         : `Keine eigenen Partien mit ${sideName(side)} gefunden.`}
                   </div>
                 )}

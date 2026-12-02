@@ -768,3 +768,19 @@ input.ed-fen { font-family: var(--mono); font-size: calc(11 * var(--u)); }
 .rep-pick { display: flex; flex-direction: column; gap: calc(8 * var(--u)); }
 .rep-pick > .btn { justify-content: flex-start; text-align: left; }
 .rep-pick .row input { flex: 1; }
+
+/* ---------- suggestions, one block per opening ---------- */
+.sugg-group { border-top: 1px solid var(--line); }
+.sugg-group:first-of-type { border-top: 0; }
+.sugg-head {
+  display: flex; align-items: center; gap: calc(8 * var(--u)); width: 100%;
+  padding: calc(6 * var(--u)) calc(12 * var(--u)); border: 0; background: none;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer;
+}
+.sugg-head:hover { background: var(--hover); }
+.sugg-head .fold { flex: none; width: calc(10 * var(--u)); color: var(--muted); }
+.sugg-head .ellip { flex: 1; }
+.sugg-head .small { flex: none; }
+.sugg-group .rep-line { padding-left: calc(30 * var(--u)); }
+.sugg-group .rep-line.done > :last-child { text-align: right; }
+.sugg-acts { display: flex; align-items: center; gap: calc(8 * var(--u)); padding: calc(6 * var(--u)) calc(12 * var(--u)); }

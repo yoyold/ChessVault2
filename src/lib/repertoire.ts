@@ -10,6 +10,7 @@ import { addGames, db, deleteGames, GameMeta, shardOf, updateGame } from './db';
 import { metaFromPgn } from './meta';
 import { parseGame, serializeGame } from './pgn';
 import { addMove, deleteNode, Game, newGame, Node, START_FEN, stripSan } from './tree';
+import { findOpening } from './openings';
 import { fenHash, keysOf, posKey } from './posindex';
 import { newState, ReviewState } from './training';
 import { closeSession, loadGames, mySide, state } from './store';
@@ -264,23 +265,72 @@ export const reaches = (idx: RepIndex | null | undefined, fen: string) => !!idx?
 /** Whether the repertoire holds any move at all. */
 export const repEmpty = (idx: RepIndex | null | undefined) => !idx || ![...idx.values()].some(a => a.answers.length);
 
-export interface Suggestion { sans: string[]; games: number }
+/** A line the owner plays, as the suggestion list offers it. */
+export interface Suggestion {
+  sans: string[];
+  games: number;
+  /** The repertoire that already holds this line, if one does. */
+  inRep?: string;
+}
+
+/** The suggestions of one opening – what the list shows as a block. */
+export interface SuggestionGroup {
+  name: string; // the opening family, e.g. "Queen's Pawn Game"
+  eco: string;
+  open: Suggestion[]; // lines no repertoire of that colour holds yet
+  covered: Suggestion[]; // lines that are already in one
+  where: string[]; // the repertoires holding the covered ones
+  games: number; // the most played line of the group, for the order
+}
+
+/** An own move needs this share of the games in a position to count as a real alternative. */
+const ALT_SHARE = 0.2;
+/** Alternatives of the owner's are only followed this early – deeper it is no choice of opening any more. */
+const ALT_PLY = 8;
+/** A safety net: however odd the games, the walk stops after this many positions. */
+const MAX_WALK = 6000;
+/** Lines per opening, and in the whole list. */
+const PER_GROUP = 12;
+const MAX_LINES = 80;
 
 /**
- * Lines the owner actually plays: their most frequent move in each position, against every reply seen
- * often enough. A line whose final position one of the repertoires (`idx`) already reaches is left
- * out, whatever move order it holds it under.
+ * Lines the owner actually plays, grouped by opening. In every position of theirs the walk follows
+ * their most frequent move and, early on, every real alternative to it – that is what brings a second
+ * opening of the same colour into the list. Replies of the opponent are followed when at least `min`
+ * of their games have them.
+ *
+ * Both sides are read by position, so a line one of the repertoires (`reps`) already holds under
+ * another move order is listed as covered instead of being offered again.
  */
-export function suggestions(stats: PosStats, side: Side, min: number, idx: RepIndex, maxPly = 20): Suggestion[] {
+export function suggestionGroups(
+  stats: PosStats,
+  side: Side,
+  min: number,
+  reps: { name: string; idx: RepIndex }[],
+  maxPly = 20,
+): SuggestionGroup[] {
   type Step = { san: string; fen: string };
-  const out: (Suggestion & { key: string })[] = [];
+  type Line = Suggestion & { key: string; fens: string[] };
+  const out: Line[] = [];
+  let seen = 0;
+
   const emit = (line: Step[], games: number) => {
     let end = line.length;
     if (end && !mine(end - 1, side)) end--; // a line ends with the owner's move
-    if (!end || reaches(idx, line[end - 1].fen)) return;
-    out.push({ sans: line.slice(0, end).map(s => s.san), games, key: posKey(line[end - 1].fen) });
+    if (!end) return;
+    const fens = line.slice(0, end).map(s => s.fen);
+    const last = fens[end - 1];
+    out.push({
+      sans: line.slice(0, end).map(s => s.san),
+      games,
+      inRep: reps.find(r => reaches(r.idx, last))?.name,
+      key: posKey(last),
+      fens,
+    });
   };
+
   const walk = (fen: string, line: Step[], games: number) => {
+    if (++seen > MAX_WALK) return;
     const next = stats.at(fen);
     if (!next.size || line.length >= maxPly) { emit(line, games); return; }
     const step = (san: string, n: number) => {
@@ -288,24 +338,45 @@ export function suggestions(stats: PosStats, side: Side, min: number, idx: RepIn
       if (!after) { emit(line, games); return; }
       walk(after, [...line, { san, fen: after }], n);
     };
+    const sorted = [...next.entries()].sort((a, b) => b[1] - a[1]);
     if (mine(line.length, side)) {
-      const [san, n] = [...next.entries()].sort((a, b) => b[1] - a[1])[0];
-      if (n < min) { emit(line, games); return; }
-      step(san, n);
+      if (sorted[0][1] < min) { emit(line, games); return; }
+      const total = sorted.reduce((sum, [, n]) => sum + n, 0);
+      // The most frequent move always, plus every alternative that carries its share of the games.
+      const alts = line.length < ALT_PLY
+        ? sorted.filter(([, n], i) => i === 0 || (n >= min && n >= ALT_SHARE * total))
+        : [sorted[0]];
+      for (const [san, n] of alts) step(san, n);
     } else {
-      const replies = [...next.entries()].filter(([, n]) => n >= min);
+      const replies = sorted.filter(([, n]) => n >= min);
       if (!replies.length) { emit(line, games); return; }
       for (const [san, n] of replies) step(san, n);
     }
   };
   walk(START_FEN, [], stats.games);
-  // Two move orders that end in the same position are one suggestion; the shorter one is offered.
-  const seen = new Set<string>();
-  return out
+
+  // Two move orders that end in the same position are one line; the shorter one is kept.
+  const byPos = new Set<string>();
+  const lines = out
     .sort((a, b) => b.games - a.games || a.sans.length - b.sans.length)
-    .filter(s => { if (seen.has(s.key)) return false; seen.add(s.key); return true; })
-    .slice(0, 60)
-    .map(({ sans, games }) => ({ sans, games }));
+    .filter(l => { if (byPos.has(l.key)) return false; byPos.add(l.key); return true; })
+    .slice(0, MAX_LINES);
+
+  const groups = new Map<string, SuggestionGroup>();
+  for (const l of lines) {
+    const hit = findOpening(l.fens);
+    const name = hit ? hit.name.split(':')[0].trim() : 'Ohne Eröffnungsnamen';
+    let g = groups.get(name);
+    if (!g) groups.set(name, (g = { name, eco: hit?.eco ?? '', open: [], covered: [], where: [], games: 0 }));
+    if (hit && !g.eco) g.eco = hit.eco;
+    if (l.games > g.games) g.games = l.games;
+    const row: Suggestion = { sans: l.sans, games: l.games, inRep: l.inRep };
+    if (l.inRep) {
+      g.covered.push(row);
+      if (!g.where.includes(l.inRep)) g.where.push(l.inRep);
+    } else if (g.open.length < PER_GROUP) g.open.push(row);
+  }
+  return [...groups.values()].sort((a, b) => b.games - a.games || a.name.localeCompare(b.name, 'de'));
 }
 
 export interface Gap { sans: string[]; reply: string; games: number; answer?: string }

@@ -25,6 +25,9 @@ Existing users have data under these names; changing them would orphan it:
   the long-standing one keeps the fixed uid `repertoire-w` / `repertoire-b`, further ones get a uid of their own and carry
   their name in the PGN's `Event` header (see `repName`). They are kept out of `state.games` (see `state.reps`) but sync
   like a game.
+- The repertoire suggestions (`suggestionGroups`) follow the owner's most frequent move in every position of theirs plus, up to ply 8,
+  every alternative with a real share of the games, which is what makes a second opening of the same colour show up. The lines are grouped
+  by opening family (`findOpening`, the part before the colon).
 - Position notes are records in the games table too (flag `note`, uid `note-<hash>`), kept in `state.notes`.
 - The position index (`src/lib/posindex.ts`, table `posidx`) is derived data: device-local, rebuilt from the
   moves, never synced or backed up. Repertoire gaps, suggestions and the opponent preparation read through it
