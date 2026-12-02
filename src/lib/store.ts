@@ -21,6 +21,8 @@ export interface Settings {
   multipv: number;
   me: string;
   engineOn: boolean;
+  /** Focus mode of the analysis board: the board alone, without the side panel and the eval bar. */
+  focus: boolean;
   scale: number;
   bots: string; // annotator names counted as engine/bot (see annotator.ts)
 }
@@ -81,7 +83,7 @@ interface State {
   reportRun: ReportRun | null;
 }
 
-const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, scale: 1.3, bots: DEFAULT_BOTS };
+const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, focus: false, scale: 1.3, bots: DEFAULT_BOTS };
 
 function loadSettings(): Settings {
   try { return { ...defaultSettings, ...JSON.parse(localStorage.getItem('caissa.settings') || '{}') }; }

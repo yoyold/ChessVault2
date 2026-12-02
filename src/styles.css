@@ -183,6 +183,12 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .promo-box button { font-size: calc(38 * var(--u)); width: calc(60 * var(--u)); height: calc(60 * var(--u)); border-radius: calc(4 * var(--u)); border: 1px solid var(--line); background: var(--raised); cursor: pointer; }
 .promo-box button:hover { border-color: var(--accent); }
 
+/* Focus mode (see AnalysisView): without the panel beside it and without the eval bar, the board
+   takes all the room there is – the height of the window keeps it square – and the player rows and
+   the button row line up with the board's own edges, where the bar used to hold them off. */
+.analysis.focus .board-col { width: min(calc(100vh - calc(130 * var(--u))), 100%); }
+.analysis.focus .player-bar, .analysis.focus .nav-row { padding-left: 0; }
+
 .side-col { flex: 1; min-width: calc(320 * var(--u)); max-width: calc(520 * var(--u)); display: flex; flex-direction: column; min-height: 0; background: var(--surface); border: 1px solid var(--line); border-radius: calc(6 * var(--u)); overflow: hidden; }
 .side-col > .card { border: 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
 .side-col > .card:last-child { border-bottom: 0; }
@@ -401,6 +407,14 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
      is roughly what the other chess apps give you and leaves the panel below a readable strip.
      The height term takes over on short screens, where the width is not what is scarce. */
   .board-col > * { width: min(89%, calc(80svh - calc(124 * var(--u)))); }
+  /* Focus mode: nothing scrolls under the board any more, so it takes the whole screen except the
+     two player rows and the bar of buttons at the bottom. It sits in the middle of what is left
+     rather than clinging to the top, the column itself stays full width, and the player lines keep
+     their small text inset. */
+  .analysis.focus { height: 100%; justify-content: center; }
+  .analysis.focus .board-col { width: 100%; }
+  .analysis.focus .board-col > * { width: min(100%, calc(100svh - calc(164 * var(--u)) - env(safe-area-inset-bottom))); }
+  .analysis.focus .player-bar { padding-left: calc(6 * var(--u)); }
   /* The button row runs to the board's own edges, so the two line up. Only the player lines keep
      a small inset, and that one is for the text, not for the row. */
   .nav-row { padding-left: 0; padding-right: 0; }
