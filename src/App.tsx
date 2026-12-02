@@ -73,9 +73,13 @@ export function App() {
         )}
         <span className="grow" />
         {bg && (
-          <button className="bg-chip" title={`${bg.label} – klicken zum Anhalten`} onClick={() => { if (confirm('Hintergrundanalyse anhalten?')) stopBackground(); }}>
-            <span className="nav-label">Analyse {bg.done}/{bg.total}</span>
-            <span className="progress"><span style={{ width: `${(100 * bg.done) / bg.total}%` }} /></span>
+          <button
+            className="bg-chip"
+            title={`Hintergrundanalyse · Partie ${Math.min(bg.done + 1, bg.total)} von ${bg.total}${bg.label ? ` · ${bg.label}` : ''} – klicken zum Anhalten`}
+            onClick={() => { if (confirm('Hintergrundanalyse anhalten?')) stopBackground(); }}
+          >
+            <span className="nav-label">Analyse {Math.round(bg.frac * 100)} %</span>
+            <span className="progress"><span style={{ width: `${bg.frac * 100}%` }} /></span>
           </button>
         )}
         {!phone && syncChip}

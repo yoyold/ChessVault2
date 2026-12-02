@@ -79,10 +79,16 @@ export function HomeView() {
       <div className="row">
         <button className="btn primary" disabled={!q?.queue.length} onClick={() => setView('training')}>Training starten</button>
         {bg ? (
-          <>
-            <span className="muted">Hintergrundanalyse: {bg.done} von {bg.total}</span>
-            <button className="btn small" onClick={stopBackground}>Anhalten</button>
-          </>
+          <div className="bg-prog">
+            <div className="row">
+              <span className="muted small ellip grow">
+                Hintergrundanalyse · Partie {Math.min(bg.done + 1, bg.total)} von {bg.total}{bg.label ? ` · ${bg.label}` : ''}
+              </span>
+              <span className="muted small num">{Math.round(bg.frac * 100)} %</span>
+              <button className="btn small" onClick={stopBackground}>Anhalten</button>
+            </div>
+            <div className="progress"><div style={{ width: `${bg.frac * 100}%` }} /></div>
+          </div>
         ) : d.open.length > 0 ? (
           <>
             <span className="muted">{d.open.length} deiner Partien ohne Report</span>

@@ -513,6 +513,10 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .bg-chip { display: flex; flex-direction: column; gap: calc(5 * var(--u)); padding: calc(8 * var(--u)) calc(10 * var(--u)); border: 0; background: none; cursor: pointer; color: var(--muted); font-size: calc(13 * var(--u)); text-align: left; }
 .bg-chip:hover { color: var(--text); }
 .bg-chip .progress { display: block; margin: 0; height: calc(3 * var(--u)); } .bg-chip .progress > span { display: block; height: 100%; background: var(--accent); }
+/* The background run on the overview: a line of text over a bar, filling a row of its own. */
+.bg-prog { flex: 1 1 calc(300 * var(--u)); min-width: 0; display: flex; flex-direction: column; gap: calc(5 * var(--u)); }
+.bg-prog .progress { margin: 0; height: calc(6 * var(--u)); border-radius: calc(3 * var(--u)); background: var(--line); }
+.bg-prog .num { flex: none; }
 .home .exp-game { padding: calc(6 * var(--u)) calc(12 * var(--u)); } .home .exp-game b { font-weight: 600; }
 .exp-table.static tbody tr { cursor: default; } .exp-table.static tbody tr:hover { background: none; }
 label.btn { display: inline-block; }
