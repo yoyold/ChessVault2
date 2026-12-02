@@ -21,10 +21,11 @@ The user interface is in German.
 - **Opening trainer**: quizzes your repertoire moves on the same spaced-repetition schedule.
 - **Training**: your own mistakes and blunders as exercises, on a spaced-repetition schedule (SM-2: 1, 3, then growing days; failed ones after ten minutes).
 - **Tournaments**: your tournaments taken from the database with score, average opponent rating and performance; expandable down to the single game.
-- **Players**: every name in the database with its record, and a dossier per player – score by colour, the openings
-  they play with either colour, rating curve, tournaments, all of their games and your own record against them.
-  Its **preparation** panel lays the lines they play over your own repertoire and marks the gaps – every gap with the
-  move you usually play in that position, ready to be taken into the repertoire with one click.
+- **Players**: every name in the database with its record and your score against it. The dossier of a player you
+  have faced reads from your side – your score against them, by colour, your openings in those games, the shared
+  tournaments, the years and the games themselves; for a player you have never met it shows that player's own
+  numbers instead. Its **preparation** panel lays the lines they play over your own repertoire and marks the gaps –
+  every gap with the move you usually play in that position, ready to be taken into the repertoire with one click.
 - **Opening tree by position**: statistics from your own database for the current position – transpositions included – with the games that reach it. Any position can also be used as a database filter.
 - **Position notes**: text and tags attached to a position rather than a game; the note shows up in every game that reaches the position. A notes page lists and searches them.
 - **Statistics**: score by colour, opening (with accuracy), opponent strength, year, tournament, opponent and time control; rating history; errors per game; period filter; several own player names.

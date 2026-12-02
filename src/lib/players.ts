@@ -39,6 +39,7 @@ export interface PlayerRow {
   to: number;
   last: string; // date of the most recent game, for sorting
   own: boolean; // one of the owner's own names
+  vs: Tally; // the owner's record against them, from the owner's side – all zero when they never met
 }
 
 /** Every player that appears in the given games, most games first. */
@@ -53,7 +54,7 @@ export function playerIndex(games: GameMeta[], ownKeys: string[] = []): PlayerRo
       if (!key || key === '?') continue;
       let r = rows.get(key);
       if (!r) {
-        rows.set(key, (r = { key, name, games: 0, t: tally(), elo: 0, from: 0, to: 0, last: '', own: own.has(key) }));
+        rows.set(key, (r = { key, name, games: 0, t: tally(), elo: 0, from: 0, to: 0, last: '', own: own.has(key), vs: tally() }));
         spellings.set(key, new Map());
       }
       const seen = spellings.get(key)!;
@@ -61,6 +62,8 @@ export function playerIndex(games: GameMeta[], ownKeys: string[] = []): PlayerRo
       r.games++;
       const p = pointsFor(g.result, white);
       if (p !== null) addPoints(r.t, p);
+      // Met the owner? Then the encounter is counted a second time, from the owner's side.
+      if (p !== null && !r.own && own.has(nameKey(white ? g.black : g.white))) addPoints(r.vs, 1 - p);
       const elo = white ? g.whiteElo : g.blackElo;
       if (elo > r.elo) r.elo = elo;
       if (g.year) { if (!r.from || g.year < r.from) r.from = g.year; if (g.year > r.to) r.to = g.year; }
@@ -79,6 +82,25 @@ function topSpelling(seen: Map<string, number>): string {
 
 export interface OpeningRow { name: string; t: Tally }
 export interface EventRow { key: string; name: string; last: string; t: Tally }
+
+/**
+ * The encounters between the owner and this player, counted from the owner's side: `w` are the
+ * owner's wins, "white" are the games the owner had White in, and the openings and tournaments are
+ * the ones of these games only. This is what the dossier shows once the two have met.
+ */
+export interface VsRecord {
+  t: Tally;
+  white: Tally; // the owner with White
+  black: Tally;
+  open: number; // encounters that are still running
+  from: number;
+  to: number;
+  games: GameMeta[]; // newest first, unfinished ones included
+  opW: OpeningRow[]; // openings of the games the owner had White in
+  opB: OpeningRow[];
+  events: EventRow[];
+  byYear: { year: number; t: Tally }[]; // most recent year first
+}
 
 export interface Dossier {
   key: string;
@@ -102,7 +124,7 @@ export interface Dossier {
   events: EventRow[]; // tournaments, most recent first
   byYear: { year: number; t: Tally }[]; // most recent year first
   own: boolean; // this is the owner
-  vs: { t: Tally; games: GameMeta[] } | null; // the owner's record against them, from the owner's side
+  vs: VsRecord | null; // the encounters with the owner, from the owner's side
 }
 
 /**
@@ -122,8 +144,13 @@ export function dossier(games: GameMeta[], name: string, ownKeys: string[] = [])
   const opW = new Map<string, Tally>(), opB = new Map<string, Tally>();
   const events = new Map<string, EventRow>();
   const years = new Map<number, Tally>();
-  const vsTally = tally();
-  const vsGames: GameMeta[] = [];
+  const vs: VsRecord = {
+    t: tally(), white: tally(), black: tally(), open: 0, from: 0, to: 0,
+    games: [], opW: [], opB: [], events: [], byYear: [],
+  };
+  const vsOpW = new Map<string, Tally>(), vsOpB = new Map<string, Tally>();
+  const vsEvents = new Map<string, EventRow>();
+  const vsYears = new Map<number, Tally>();
   let accSum = 0, errSum = 0;
   for (const g of games) {
     // A game with the same name on both sides (a training game against oneself) counts as White's.
@@ -144,10 +171,28 @@ export function dossier(games: GameMeta[], name: string, ownKeys: string[] = [])
       if (err) errSum += err[1] + err[2];
     }
     const p = pointsFor(g.result, white);
-    // The direct record is counted from the owner's side, which is the other one here.
+    // An encounter with the owner – everything about it is counted from the owner's side, which is
+    // the other one here.
     if (!d.own && own.has(nameKey(white ? g.black : g.white))) {
-      vsGames.push(g);
-      if (p !== null) addPoints(vsTally, pointsFor(g.result, !white)!);
+      vs.games.push(g);
+      if (g.year) { if (!vs.from || g.year < vs.from) vs.from = g.year; if (g.year > vs.to) vs.to = g.year; }
+      const mine = pointsFor(g.result, !white);
+      if (mine === null) vs.open++;
+      else {
+        addPoints(vs.t, mine);
+        // "white" here is the owner's colour, so the other one of the two.
+        addPoints(white ? vs.black : vs.white, mine);
+        bump(white ? vsOpB : vsOpW, openingFamily(g), mine);
+        if (g.year) bump(vsYears, g.year, mine);
+        const ev = g.event.trim();
+        if (ev && !GENERATED_EVENT.test(ev)) {
+          const ek = eventKey(ev);
+          let e = vsEvents.get(ek);
+          if (!e) vsEvents.set(ek, (e = { key: ek, name: ev, last: g.date, t: tally() }));
+          addPoints(e.t, mine);
+          if (dateKey(g.date) > dateKey(e.last)) e.last = g.date;
+        }
+      }
     }
     if (p === null) { d.open++; continue; }
     addPoints(d.total, p);
@@ -175,6 +220,13 @@ export function dossier(games: GameMeta[], name: string, ownKeys: string[] = [])
   d.opB = top(opB);
   d.events = [...events.values()].sort((a, b) => dateKey(b.last).localeCompare(dateKey(a.last)));
   d.byYear = [...years.entries()].sort((a, b) => b[0] - a[0]).map(([year, t]) => ({ year, t }));
-  if (vsGames.length) { vsGames.sort(newestFirst); d.vs = { t: vsTally, games: vsGames }; }
+  if (vs.games.length) {
+    vs.games.sort(newestFirst);
+    vs.opW = top(vsOpW);
+    vs.opB = top(vsOpB);
+    vs.events = [...vsEvents.values()].sort((a, b) => dateKey(b.last).localeCompare(dateKey(a.last)));
+    vs.byYear = [...vsYears.entries()].sort((a, b) => b[0] - a[0]).map(([year, t]) => ({ year, t }));
+    d.vs = vs;
+  }
   return d;
 }
