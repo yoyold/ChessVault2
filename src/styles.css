@@ -308,6 +308,11 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .exp-table .san { font-weight: 600; }
 .wdl { display: flex; height: calc(16 * var(--u)); overflow: hidden; font: 600 calc(10.5 * var(--u))/calc(16 * var(--u)) var(--mono); min-width: calc(110 * var(--u)); background: var(--raised); }
 .wdl > div { text-align: center; overflow: hidden; }
+/* A squeezed bar (phone tables) keeps its proportions but drops the figures, which would run into
+   each other; the tooltip still carries them. Container units cannot take --u, hence plain px. */
+.wdl { container-type: inline-size; }
+@container (max-width: 120px) { .wdl > div { font-size: 0; } }
+.exp-table td.num { white-space: nowrap; }
 .wdl-w { background: #ddd6ca; color: #1e1a16; } .wdl-d { background: #8c8477; color: #fff; } .wdl-b { background: #4d463c; color: #ece6dc; }
 .exp-game { display: flex; justify-content: space-between; gap: calc(10 * var(--u)); padding: calc(4 * var(--u)) calc(12 * var(--u)); cursor: pointer; font-size: calc(14 * var(--u)); }
 .exp-game:hover { background: var(--hover); } .exp-game > .muted:last-child { flex: none; font-family: var(--mono); font-size: calc(12.5 * var(--u)); }
@@ -336,8 +341,8 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .okmsg { color: var(--good); border-left: calc(3 * var(--u)) solid var(--good); padding: calc(2 * var(--u)) calc(10 * var(--u)); margin-top: calc(10 * var(--u)); }
 
 /* ---------- Modal / Toast ---------- */
-.modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: grid; place-items: center; z-index: 100; padding: calc(16 * var(--u)); }
-.modal { background: var(--surface); border: 1px solid var(--line-strong); border-radius: calc(8 * var(--u)); width: min(calc(540 * var(--u)), 100%); max-height: 92vh; display: flex; flex-direction: column; box-shadow: var(--shadow); }
+.modal-back { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); display: grid; place-items: center; z-index: 100; padding: calc(16 * var(--u)); grid-template-columns: minmax(0, 1fr); }
+.modal { background: var(--surface); border: 1px solid var(--line-strong); border-radius: calc(8 * var(--u)); width: min(calc(540 * var(--u)), 100%); min-width: 0; max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column; box-shadow: var(--shadow); }
 .modal-head { display: flex; align-items: center; justify-content: space-between; padding: calc(12 * var(--u)) calc(16 * var(--u)); border-bottom: 1px solid var(--line); }
 .modal-body { padding: calc(16 * var(--u)); overflow: auto; }
 .modal-foot { display: flex; justify-content: flex-end; gap: calc(8 * var(--u)); margin-top: calc(14 * var(--u)); }
@@ -526,7 +531,13 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
   .trow > :nth-child(4), .trow > :nth-child(6), .trow > :nth-child(8), .trow > :nth-child(n + 10) { display: none; }
   .statusbar .muted.small { display: none; }
   .toolbar h1 { flex: 1 1 100%; }
-  .kpi { border-right: 0; border-bottom: 1px solid var(--line); }
+  /* Two figures per row instead of a column of half-empty strips; the 1px gap shows the
+     background through as the dividing lines, and an odd last tile takes the full row. */
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); overflow: hidden; }
+  .kpi { border: 0; background: var(--surface); padding: calc(10 * var(--u)) calc(12 * var(--u)); min-width: 0; }
+  .kpi:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .kpi b { font-size: calc(21 * var(--u)); }
+  .kpi .wdl { min-width: 0; }
 }
 
 
@@ -812,3 +823,39 @@ input.ed-fen { font-family: var(--mono); font-size: calc(11 * var(--u)); }
 .sugg-group .rep-line { padding-left: calc(30 * var(--u)); }
 .sugg-group .rep-line.done > :last-child { text-align: right; }
 .sugg-acts { display: flex; align-items: center; gap: calc(8 * var(--u)); padding: calc(6 * var(--u)) calc(12 * var(--u)); }
+
+@media (max-width: 900px) {
+  /* Statistics: the filters share two rows instead of standing one under the other. */
+  .stats .hide-phone { display: none; }
+  .stats .toolbar > .grow { display: none; }
+  .stats .toolbar h1 { flex: 1 1 auto; }
+  .stats .toolbar select { flex: 1 1 calc(130 * var(--u)); min-width: 0; }
+  .stats .toolbar select.who { flex-basis: 100%; }
+  /* Fixed columns, so the name gives way and the bar shrinks instead of pushing the score off the screen. */
+  .stats .exp-table { table-layout: fixed; }
+  .stats .exp-table td, .stats .exp-table th { max-width: none; padding-right: calc(6 * var(--u)); }
+  .stats .exp-table .c-n { width: calc(32 * var(--u)); }
+  .stats .exp-table .c-bar { width: 26%; }
+  .stats .exp-table .c-pct { width: calc(44 * var(--u)); }
+  .stats .exp-table .wdl { min-width: 0; }
+  .stats .exp-table th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+}
+
+@media (max-width: 900px) {
+  /* Dialogs: the grid track above would otherwise grow to the widest unbreakable line inside
+     (the source tabs of the import dialog), and the dialog would run off the right edge.
+     Less frame around them, so the content keeps the width. */
+  .modal-back { padding: calc(8 * var(--u)); }
+  .modal-head { padding: calc(8 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u)) calc(14 * var(--u)); }
+  .modal-body { padding: calc(12 * var(--u)) calc(14 * var(--u)); }
+  /* The four import sources do not fit side by side on a phone: two rows of two. */
+  .modal .seg.wide { display: grid; grid-template-columns: 1fr 1fr; }
+  .modal .seg.wide button:nth-child(odd) { border-left: 0; }
+  .modal .seg.wide button:nth-child(n + 3) { border-top: 1px solid var(--line-strong); }
+  .modal .seg button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* The report's bars kept their desktop minimum and ran into the score beside them. */
+  .orep .exp-table .wdl { min-width: 0; }
+  .orep .exp-table th:nth-child(2), .orep .exp-table td:nth-child(2) { width: calc(52 * var(--u)); }
+  .orep .exp-table th { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .orep .exp-table td.num { padding-left: calc(6 * var(--u)); }
+}
