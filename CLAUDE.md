@@ -27,7 +27,8 @@ Existing users have data under these names; changing them would orphan it:
   like a game.
 - Position notes are records in the games table too (flag `note`, uid `note-<hash>`), kept in `state.notes`.
 - The position index (`src/lib/posindex.ts`, table `posidx`) is derived data: device-local, rebuilt from the
-  moves, never synced or backed up.
+  moves, never synced or backed up. Repertoire gaps, suggestions and the opponent preparation read through it
+  (`posStats`, `repIndex`), so they stay empty until it has caught up – the views say so while it builds.
 - Comments have two authors: `Node.comment` (owner) and `Node.botComment` (engine/agent); `Node.vBot` marks a
   variation as machine-made. In PGN both are the command `[%bot]` (see `src/lib/annotator.ts`). A game whose
   `Annotator` header names a bot and carries no marker yet has its comments read as the bot's; `vBot` is set

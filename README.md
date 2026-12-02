@@ -19,7 +19,8 @@ The user interface is in German.
 - **Background analysis**: reports for many games while you keep working.
 - **Repertoire**: opening repertoires per colour – several of them where a colour plays several openings, each under a name of its own
   („London“, „Damengambit“). They are built from suggestions out of your own games, on the board, or by adding the current line, and each
-  shows its gaps (opponent moves it has no answer to). Taking a line over from the board or from the preparation asks which repertoire it
+  shows its gaps (opponent moves it has no answer to). Gaps, suggestions and the preparation read positions rather than move sequences, so a
+  line the repertoire answers under another move order counts as covered and is not offered twice. Taking a line over from the board or from the preparation asks which repertoire it
   goes into.
 - **Opening trainer**: quizzes your repertoire moves on the same spaced-repetition schedule.
 - **Training**: your own mistakes and blunders as exercises, on a spaced-repetition schedule (SM-2: 1, 3, then growing days; failed ones after ten minutes).
@@ -29,7 +30,8 @@ The user interface is in German.
   tournaments, the years and the games themselves; for a player you have never met it shows that player's own
   numbers instead. Its **preparation** panel lays the lines they play over your own repertoire and marks the gaps –
   every gap with the move you usually play in that position, ready to be taken into one of your repertoires with one click. A line
-  answered by any repertoire of that colour counts as covered.
+  answered by any repertoire of that colour counts as covered, move order aside – a transposition into one of your lines is followed
+  instead of being reported as a gap.
 - **Opening tree by position**: statistics from your own database for the current position – transpositions included – with the games that reach it. Any position can also be used as a database filter.
 - **Position notes**: text and tags attached to a position rather than a game; the note shows up in every game that reaches the position. A notes page lists and searches them.
 - **Statistics**: score by colour, opening (with accuracy), opponent strength, year, tournament, opponent and time control; rating history; errors per game; period filter; several own player names.
