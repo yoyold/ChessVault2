@@ -62,7 +62,8 @@ function PlayerIndex() {
         <table className="exp-table">
           <thead><tr>
             <th>Name</th><th className="num">Partien</th><th>Sieg / Remis / Niederlage</th>
-            <th className="num">Score</th><th className="num hide-phone" title="Höchste Elo in der Datenbank">Elo</th><th className="num hide-phone">Zeitraum</th>
+            <th className="num hide-phone">Score</th><th className="num" title="Dein Score gegen diesen Spieler">Gegen mich</th>
+            <th className="num hide-phone" title="Höchste Elo in der Datenbank">Elo</th><th className="num hide-phone">Zeitraum</th>
           </tr></thead>
           <tbody>
             {hits.slice(0, INDEX_LIMIT).map(r => (
@@ -70,7 +71,10 @@ function PlayerIndex() {
                 <td className="ellip">{r.name}{r.own && <span className="own-tag">du</span>}</td>
                 <td className="num">{r.games.toLocaleString('de')}</td>
                 <td><WdlBar w={r.t.w} d={r.t.d} b={r.t.l} /></td>
-                <td className="num">{r.t.n ? scoreOf(r.t) + ' %' : '–'}</td>
+                <td className="num hide-phone">{r.t.n ? scoreOf(r.t) + ' %' : '–'}</td>
+                <td className="num" title={r.vs.n ? `+${r.vs.w} =${r.vs.d} −${r.vs.l} aus deiner Sicht` : 'Noch nie gegeneinander gespielt'}>
+                  {r.own ? '–' : r.vs.n ? <b>{scoreOf(r.vs)} %</b> : <span className="muted">–</span>}
+                </td>
                 <td className="num hide-phone">{r.elo || '–'}</td>
                 <td className="num hide-phone">{span(r.from, r.to)}</td>
               </tr>
@@ -92,6 +96,8 @@ function PlayerDossier({ name }: { name: string }) {
   // The name filter of the database takes alternatives separated by semicolons, so a drill-down keeps
   // every spelling of the name – otherwise the games written differently drop out.
   const filterName = d.spellings.join('; ') || d.name;
+  // Once the two have met, the dossier reads everything from the owner's side.
+  const vs = d.vs;
 
   const head = (
     <div className="toolbar">
@@ -99,7 +105,11 @@ function PlayerDossier({ name }: { name: string }) {
       <h1 className="ellip">{d.name}</h1>
       <span className="grow" />
       <PoolSwitch />
-      {d.games.length > 0 && <button className="btn" onClick={() => drill({ white: filterName, ignoreColors: true })}>In der Datenbank zeigen</button>}
+      {d.games.length > 0 && (
+        <button className="btn" onClick={() => drill({ white: filterName, ignoreColors: true, ...(d.vs ? { black: settings.me } : {}) })}>
+          {d.vs ? 'Unsere Partien in der Datenbank' : 'In der Datenbank zeigen'}
+        </button>
+      )}
     </div>
   );
 
@@ -116,33 +126,49 @@ function PlayerDossier({ name }: { name: string }) {
     <div className="view stats players">
       {head}
       <div className="player-meta muted small">
-        {nGames(d.games.length)}{d.open ? ` · ${d.open} laufend` : ''}
-        {span(d.from, d.to) ? ` · ${span(d.from, d.to)}` : ''}
-        {d.events.length ? ` · ${d.events.length} ${d.events.length === 1 ? 'Turnier' : 'Turniere'}` : ''}
+        {vs ? `${nGames(vs.games.length)} gegen dich` : nGames(d.games.length)}
+        {vs ? ` · ${d.games.length} in der Datenbank` : d.open ? ` · ${d.open} laufend` : ''}
+        {span(vs ? vs.from : d.from, vs ? vs.to : d.to) ? ` · ${span(vs ? vs.from : d.from, vs ? vs.to : d.to)}` : ''}
+        {!vs && d.events.length ? ` · ${d.events.length} ${d.events.length === 1 ? 'Turnier' : 'Turniere'}` : ''}
         {sub.length ? ` · auch geschrieben als ${sub.join(', ')}` : ''}
       </div>
 
+      {/* Everything here is read from the owner's side as soon as the two have met: the opponent's own
+          record is only shown for a player the owner has never faced. */}
       <div className="kpis">
-        <div className="kpi"><small>Bilanz</small><b>{scoreOf(d.total)} %</b><WdlBar w={d.total.w} d={d.total.d} b={d.total.l} /></div>
-        <div className="kpi"><small>Mit Weiß</small><b>{d.white.n ? scoreOf(d.white) + ' %' : '–'}</b>
-          <span className="muted small">{d.white.n ? `+${d.white.w} =${d.white.d} −${d.white.l}` : 'keine Partien'}</span></div>
-        <div className="kpi"><small>Mit Schwarz</small><b>{d.black.n ? scoreOf(d.black) + ' %' : '–'}</b>
-          <span className="muted small">{d.black.n ? `+${d.black.w} =${d.black.d} −${d.black.l}` : 'keine Partien'}</span></div>
+        {vs ? (
+          <>
+            <div className="kpi" title={`Dein Score gegen ${d.name}`}>
+              <small>Meine Bilanz</small><b>{vs.t.n ? scoreOf(vs.t) + ' %' : '–'}</b>
+              <WdlBar w={vs.t.w} d={vs.t.d} b={vs.t.l} />
+            </div>
+            <div className="kpi"><small>Ich mit Weiß</small><b>{vs.white.n ? scoreOf(vs.white) + ' %' : '–'}</b>
+              <span className="muted small">{vs.white.n ? `+${vs.white.w} =${vs.white.d} −${vs.white.l}` : 'keine Partien'}</span></div>
+            <div className="kpi"><small>Ich mit Schwarz</small><b>{vs.black.n ? scoreOf(vs.black) + ' %' : '–'}</b>
+              <span className="muted small">{vs.black.n ? `+${vs.black.w} =${vs.black.d} −${vs.black.l}` : 'keine Partien'}</span></div>
+          </>
+        ) : (
+          <>
+            <div className="kpi"><small>Bilanz</small><b>{scoreOf(d.total)} %</b><WdlBar w={d.total.w} d={d.total.d} b={d.total.l} /></div>
+            <div className="kpi"><small>Mit Weiß</small><b>{d.white.n ? scoreOf(d.white) + ' %' : '–'}</b>
+              <span className="muted small">{d.white.n ? `+${d.white.w} =${d.white.d} −${d.white.l}` : 'keine Partien'}</span></div>
+            <div className="kpi"><small>Mit Schwarz</small><b>{d.black.n ? scoreOf(d.black) + ' %' : '–'}</b>
+              <span className="muted small">{d.black.n ? `+${d.black.w} =${d.black.d} −${d.black.l}` : 'keine Partien'}</span></div>
+          </>
+        )}
         {d.eloMax > 0 && (
-          <div className="kpi"><small>Elo höchste</small><b>{d.eloMax}</b>
+          <div className="kpi"><small>Elo {vs ? 'des Gegners' : 'höchste'}</small><b>{d.eloMax}</b>
             <span className="muted small">{d.eloLast ? `zuletzt ${d.eloLast}` : ''}</span></div>
         )}
         {d.acc != null && (
-          <div className="kpi"><small>⌀ Genauigkeit</small><b>{d.acc.toFixed(1)} %</b>
+          <div className="kpi" title={d.own ? '' : `Genauigkeit von ${d.name} in den analysierten Partien`}>
+            <small>⌀ Genauigkeit {vs ? 'des Gegners' : ''}</small><b>{d.acc.toFixed(1)} %</b>
             <span className="muted small">aus {d.accN} {d.accN === 1 ? 'Report' : 'Reports'}{d.errPerGame != null ? ` · ${d.errPerGame.toFixed(1)} Fehler/Partie` : ''}</span></div>
         )}
-        {d.vs && (
-          <div className="kpi" title="Dein Score gegen diesen Spieler">
-            <small>Deine Bilanz</small><b>{d.vs.t.n ? scoreOf(d.vs.t) + ' %' : '–'}</b>
-            <WdlBar w={d.vs.t.w} d={d.vs.t.d} b={d.vs.t.l} />
-          </div>
-        )}
       </div>
+      {!vs && !d.own && (
+        <div className="muted small player-meta">Gegen dich hat {d.name} noch nicht gespielt – die Zahlen sind seine eigenen.</div>
+      )}
 
       {!d.own && (
         <div className="seg prep-switch">
@@ -153,33 +179,54 @@ function PlayerDossier({ name }: { name: string }) {
 
       {panel === 'prep' && !d.own
         ? <Preparation d={d} filterName={filterName} />
-        : <Overview d={d} filterName={filterName} />}
+        : <Overview d={d} filterName={filterName} me={settings.me} />}
     </div>
   );
 }
 
-/** The dossier's first panel: rating, openings, tournaments, years and the games themselves. */
-function Overview({ d, filterName }: { d: Dossier; filterName: string }) {
-  const [tab, setTab] = useState<'all' | 'vs'>('all');
+/**
+ * The dossier's first panel. As soon as the owner has faced this player it shows those encounters
+ * from the owner's side – score, colours, openings, tournaments, years and the games themselves.
+ * For a player the owner has never met it falls back to that player's own numbers.
+ */
+function Overview({ d, filterName, me }: { d: Dossier; filterName: string; me: string }) {
   const [limit, setLimit] = useState(PAGE);
-  const list = tab === 'vs' && d.vs ? d.vs.games : d.games;
+  const vs = d.vs;
+  const list = vs ? vs.games : d.games;
+  const events = vs ? vs.events : d.events;
+  const byYear = vs ? vs.byYear : d.byYear;
+  /** A drill-down that keeps both names, so only the encounters come up. */
+  const ours = (p: Partial<Filter>) => drill(vs ? { white: me, black: filterName, ignoreColors: true, ...p } : p);
   return (
     <>
-      {d.curve.length > 2 && <div className="card pad"><h3>Elo-Verlauf</h3><RatingChart pts={d.curve} /></div>}
+      {d.curve.length > 2 && (
+        <div className="card pad"><h3>Elo-Verlauf{d.own ? '' : ` von ${d.name}`}</h3><RatingChart pts={d.curve} /></div>
+      )}
 
       <div className="grid2">
-        <OpeningTable title="Eröffnungen mit Weiß" rows={d.opW} onPick={op => drill({ white: filterName, ignoreColors: false, opening: op })} />
-        <OpeningTable title="Eröffnungen mit Schwarz" rows={d.opB} onPick={op => drill({ black: filterName, ignoreColors: false, opening: op })} />
+        {vs ? (
+          <>
+            <OpeningTable title="Meine Eröffnungen mit Weiß" rows={vs.opW}
+              onPick={op => drill({ white: me, black: filterName, ignoreColors: false, opening: op })} />
+            <OpeningTable title="Meine Eröffnungen mit Schwarz" rows={vs.opB}
+              onPick={op => drill({ white: filterName, black: me, ignoreColors: false, opening: op })} />
+          </>
+        ) : (
+          <>
+            <OpeningTable title="Eröffnungen mit Weiß" rows={d.opW} onPick={op => drill({ white: filterName, ignoreColors: false, opening: op })} />
+            <OpeningTable title="Eröffnungen mit Schwarz" rows={d.opB} onPick={op => drill({ black: filterName, ignoreColors: false, opening: op })} />
+          </>
+        )}
       </div>
 
       <div className="grid2">
-        {d.events.length > 0 && (
+        {events.length > 0 && (
           <div className="card pad">
-            <h3>Turniere</h3>
+            <h3>{vs ? 'Gemeinsame Turniere' : 'Turniere'}</h3>
             <table className="exp-table">
               <tbody>
-                {d.events.map(e => (
-                  <tr key={e.key} onClick={() => drill({ q: e.name, white: filterName, ignoreColors: true })}>
+                {events.map(e => (
+                  <tr key={e.key} onClick={() => ours({ q: e.name, white: filterName, ignoreColors: true })}>
                     <td className="ellip">{e.name}</td><td className="num">{e.last.slice(0, 4).replace('????', '')}</td>
                     <td className="num">{e.t.n}</td><td><WdlBar w={e.t.w} d={e.t.d} b={e.t.l} /></td>
                     <td className="num">{scoreOf(e.t)} %</td>
@@ -189,13 +236,13 @@ function Overview({ d, filterName }: { d: Dossier; filterName: string }) {
             </table>
           </div>
         )}
-        {d.byYear.length > 1 && (
+        {byYear.length > 1 && (
           <div className="card pad">
             <h3>Nach Jahr</h3>
             <table className="exp-table">
               <tbody>
-                {d.byYear.map(y => (
-                  <tr key={y.year} onClick={() => drill({ white: filterName, ignoreColors: true, yearFrom: String(y.year), yearTo: String(y.year) })}>
+                {byYear.map(y => (
+                  <tr key={y.year} onClick={() => ours({ white: filterName, ignoreColors: true, yearFrom: String(y.year), yearTo: String(y.year) })}>
                     <td>{y.year}</td><td className="num">{y.t.n}</td><td><WdlBar w={y.t.w} d={y.t.d} b={y.t.l} /></td>
                     <td className="num">{scoreOf(y.t)} %</td>
                   </tr>
@@ -208,15 +255,10 @@ function Overview({ d, filterName }: { d: Dossier; filterName: string }) {
 
       <div className="card">
         <div className="exp-sub player-games-head" style={{ borderTop: 0 }}>
-          {d.vs ? (
-            <div className="seg">
-              <button className={tab === 'all' ? 'on' : ''} onClick={() => { setTab('all'); setLimit(PAGE); }}>Alle Partien <span className="muted">{d.games.length}</span></button>
-              <button className={tab === 'vs' ? 'on' : ''} onClick={() => { setTab('vs'); setLimit(PAGE); }}>Gegen mich <span className="muted">{d.vs.games.length}</span></button>
-            </div>
-          ) : <span>Partien</span>}
+          <span>{vs ? 'Partien gegen mich' : 'Partien'} <span className="muted">{list.length}</span></span>
         </div>
         <div className="exp-games">
-          {list.slice(0, limit).map(g => <GameRow key={g.id} g={g} subject={d.key} mine={tab === 'vs'} name={d.name} />)}
+          {list.slice(0, limit).map(g => <GameRow key={g.id} g={g} subject={d.key} mine={!!vs} name={d.name} />)}
         </div>
         {list.length > limit && (
           <div className="pad"><button className="btn small" onClick={() => setLimit(limit + 4 * PAGE)}>Weitere {Math.min(4 * PAGE, list.length - limit)} anzeigen</button></div>
