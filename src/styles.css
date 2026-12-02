@@ -731,3 +731,26 @@ input.player-search { width: calc(220 * var(--u)); max-width: 100%; }
 .ed-cast label:has(input:disabled) { color: var(--muted); }
 input.ed-fen { font-family: var(--mono); font-size: calc(11 * var(--u)); }
 .ed-problem { color: var(--danger); font-size: calc(13 * var(--u)); }
+
+/* ---------- Opening report ---------- */
+.orep { display: flex; flex-direction: column; gap: calc(10 * var(--u)); }
+.orep .exp-sub { margin-top: calc(6 * var(--u)); }
+.orep .exp-table td, .orep .exp-table th { padding-left: 0; }
+.orep-head h3 { margin-bottom: calc(2 * var(--u)); }
+.orep-kpis { display: grid; grid-template-columns: 1fr 1fr; gap: calc(12 * var(--u)); }
+.orep-kpi { display: flex; flex-direction: column; gap: calc(4 * var(--u)); background: var(--raised); border-radius: calc(4 * var(--u)); padding: calc(8 * var(--u)) calc(10 * var(--u)); }
+.orep-main { display: flex; flex-wrap: wrap; gap: calc(4 * var(--u)) calc(8 * var(--u)); }
+.orep-step { display: inline-flex; align-items: baseline; gap: calc(4 * var(--u)); padding: calc(2 * var(--u)) calc(6 * var(--u)); border-radius: calc(3 * var(--u)); cursor: pointer; }
+.orep-step:hover { background: var(--hover); }
+.orep-step small { font-size: calc(11 * var(--u)); }
+.orep-tag { margin-left: calc(5 * var(--u)); padding: 0 calc(4 * var(--u)); border: 1px solid var(--line-strong); border-radius: calc(3 * var(--u)); font-size: calc(10 * var(--u)); color: var(--muted); font-weight: 400; }
+.orep-tag.good { border-color: var(--good); color: var(--good); }
+.orep-notes { display: flex; flex-direction: column; gap: calc(4 * var(--u)); font-size: calc(13 * var(--u)); }
+@media (max-width: 900px) {
+  .orep-kpis { grid-template-columns: 1fr; }
+  /* The rating column is the first to go when the tables would otherwise leave the screen. */
+  .orep .hide-phone { display: none; }
+  .orep .exp-table td, .orep .exp-table th { padding-right: calc(6 * var(--u)); max-width: none; }
+  /* fixed columns, so the bar gives way instead of pushing the score off the screen */
+  .orep .exp-table { table-layout: fixed; width: 100%; }
+}
