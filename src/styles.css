@@ -754,3 +754,11 @@ input.ed-fen { font-family: var(--mono); font-size: calc(11 * var(--u)); }
   /* fixed columns, so the bar gives way instead of pushing the score off the screen */
   .orep .exp-table { table-layout: fixed; width: 100%; }
 }
+@media (max-width: 900px) {
+  /* The player tables keep the name readable and let the bar give way instead of leaving the screen. */
+  .players .exp-table { table-layout: fixed; width: 100%; }
+  .players .exp-table td, .players .exp-table th { max-width: none; padding-left: calc(6 * var(--u)); padding-right: calc(6 * var(--u)); }
+  .players .exp-table th:first-child, .players .exp-table td:first-child { width: 42%; }
+  /* the bar has a minimum width of its own, which would push the columns beside it off the screen */
+  .players .exp-table .wdl { min-width: 0; }
+}
