@@ -122,9 +122,11 @@ export const INBOX_DIR = 'inbox/';
 export const INBOX_TAG = 'Eingang';
 
 async function importInbox(cfg: SyncConfig, onStatus: (s: string) => void): Promise<{ added: number; merged: number }> {
-  let branch: string, head: string;
+  // The repository itself has to exist: a 404 here is a wrong name or a token without access, and has to
+  // fail the sync even when there is nothing to upload. Only a missing branch means an empty repository.
+  const branch: string = (await gh(cfg, '')).default_branch || 'main';
+  let head: string;
   try {
-    branch = (await gh(cfg, '')).default_branch || 'main';
     head = (await gh(cfg, `/git/ref/heads/${branch}`)).object.sha;
   } catch (e) {
     if (e instanceof HttpError && (e.status === 404 || e.status === 409)) return { added: 0, merged: 0 }; // empty repository

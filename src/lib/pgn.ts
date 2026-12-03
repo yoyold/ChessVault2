@@ -212,15 +212,20 @@ export function serializeGame(g: Game): string {
   // including the owner's. One empty marker keeps the markers authoritative.
   if (isBotAnnotator(h.Annotator) && !out.some(t => t.includes(BOT_MARK))) out.splice(before, 0, `{${BOT_MARK}}`);
   out.push(h.Result);
-  // wrap lines at ~80 characters
+  // wrap lines at ~80 characters; variation brackets hug their neighbours ("(1... c5)"). This works on the
+  // tokens, not the finished text, so brackets inside comments keep their spaces.
   const lines: string[] = [];
   let line = '';
+  let prev = '';
   for (const t of out) {
-    if (line.length + t.length + 1 > 80 && line) { lines.push(line); line = t; }
+    const tight = t === ')' || prev === '(';
+    if (line && tight) line += t;
+    else if (line.length + t.length + 1 > 80 && line) { lines.push(line); line = t; }
     else line = line ? line + ' ' + t : t;
+    prev = t;
   }
   if (line) lines.push(line);
-  return head + '\n\n' + lines.join('\n').replace(/\( /g, '(').replace(/ \)/g, ')') + '\n';
+  return head + '\n\n' + lines.join('\n') + '\n';
 }
 
 function moveTok(n: Node, force: boolean): string {

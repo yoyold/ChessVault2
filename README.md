@@ -50,6 +50,16 @@ npm install
 npm run dev
 ```
 
+Tests (Vitest; logic, storage, sync and a render of every view):
+
+```bash
+npm test                # once
+npm run test:watch      # while working
+npm run test:coverage   # with a coverage report
+```
+
+Pull requests and every deployment run the tests first; a failing test stops the deployment.
+
 ## Free hosting (GitHub Pages)
 
 1. Push this project to a GitHub repository (branch `main`).

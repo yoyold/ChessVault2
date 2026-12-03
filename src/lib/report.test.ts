@@ -1,0 +1,95 @@
+// The game report with a scripted engine instead of Stockfish: classification, accuracy and error counts.
+import { describe, expect, it, vi } from 'vitest';
+import { Chess } from 'chess.js';
+import type { PV } from './engine';
+
+// Scores per position (by FEN prefix) the fake engine returns; anything else is level.
+const scripted = new Map<string, PV[]>();
+vi.mock('./engine', async orig => {
+  const real = await orig<typeof import('./engine')>();
+  return {
+    ...real,
+    engine: {
+      analyze: (fen: string) => {
+        const key = fen.split(' ').slice(0, 2).join(' ');
+        const c = new Chess(fen);
+        const first = c.moves({ verbose: true })[0];
+        const fallback: PV[] = [{ depth: 10, cp: 0, pv: [first.from + first.to] }];
+        return { job: { cancel() {} }, done: Promise.resolve(scripted.get(key) ?? fallback) };
+      },
+    },
+  };
+});
+
+const { analyzeGame, countClasses, errorCounts, isError } = await import('./report');
+const { parseGame } = await import('./pgn');
+const { mainline, START_FEN } = await import('./tree');
+
+const keyAfter = (sans: string[]) => { const c = new Chess(); sans.forEach(s => c.move(s)); return c.fen().split(' ').slice(0, 2).join(' '); };
+
+describe('analyzeGame', () => {
+  it('classifies book moves, the best move and a blunder', async () => {
+    // 1.e4 e5 are book; after 2.Qh5 the engine wants Nc6 – Black plays 2...Ke7?? which loses
+    scripted.set(keyAfter(['e4', 'e5', 'Qh5']), [{ depth: 10, cp: 30, pv: ['b8c6'] }, { depth: 10, cp: 40, pv: ['g8f6'] }]);
+    scripted.set(keyAfter(['e4', 'e5', 'Qh5', 'Ke7']), [{ depth: 10, cp: 900, pv: ['h5e5'] }]);
+    scripted.set(keyAfter(['e4', 'e5']), [{ depth: 10, cp: 0, pv: ['d1h5'] }]);
+    const g = parseGame('1. e4 e5 2. Qh5 Ke7 *');
+    const progress = vi.fn();
+    const r = (await analyzeGame(START_FEN, mainline(g.root), 10, progress, { cancelled: false }))!;
+    expect(r.sans).toEqual(['e4', 'e5', 'Qh5', 'Ke7']);
+    expect(r.evals).toHaveLength(5);
+    expect(progress).toHaveBeenLastCalledWith(5, 5);
+    expect(r.moves[0].cls).toBe('book');
+    expect(r.moves[2].cls).toBe('book'); // the Parham attack is in the opening table
+    expect(r.moves[3].cls).toBe('blunder');
+    expect(r.moves[3]).toMatchObject({ san: 'Ke7', prev: 'd1h5' });
+    expect(r.evals[2].bestSan).toBe('Qh5');
+    expect(r.accW).toBeGreaterThan(r.accB);
+
+    expect(errorCounts(r, true)).toEqual({ w: [0, 0, 0], b: [0, 0, 1] });
+    expect(countClasses(r, true).blunder).toEqual([0, 1]);
+  });
+
+  it('scores checkmate and forced moves without the engine', async () => {
+    scripted.clear();
+    const g = parseGame('1. e4 e5 2. Bc4 Nc6 3. Qh5 Nf6 4. Qxf7# *');
+    const r = (await analyzeGame(START_FEN, mainline(g.root), 10, () => {}, { cancelled: false }))!;
+    expect(r.evals[7].mate).toBe(0.5); // White has mated (positive = White mates)
+  });
+
+  it('judges a move against the engine outside the book: best, great (only move) and forced', async () => {
+    scripted.clear();
+    // K+R vs K, not a standard start, so no move is book
+    const key = (f: string) => f.split(' ').slice(0, 2).join(' ');
+    // a level position where only one move keeps the balance
+    const fen = '4k3/8/8/8/8/8/4P3/4K2R w - - 0 1';
+    scripted.set(key(fen), [{ depth: 10, cp: 50, pv: ['h1h8'] }, { depth: 10, cp: -400, pv: ['e2e4'] }]);
+    scripted.set(key('4k2R/8/8/8/8/8/4P3/4K3 b - - 1 1'), [{ depth: 10, cp: 50, pv: ['e8e7'] }]);
+    const g = parseGame(`[FEN "${fen}"]\n[SetUp "1"]\n\n1. Rh8+ *`);
+    const r = (await analyzeGame(fen, mainline(g.root), 10, () => {}, { cancelled: false }))!;
+    expect(r.moves[0].cls).toBe('great');
+    expect(r.moves[0].acc).toBeGreaterThan(99);
+
+    const fen2 = '7k/8/8/8/8/8/8/K6R w - - 0 1';
+    scripted.set(key(fen2), [{ depth: 10, cp: 900, pv: ['h1h2'] }, { depth: 10, cp: 895, pv: ['h1h3'] }]);
+    const g2 = parseGame(`[FEN "${fen2}"]\n[SetUp "1"]\n\n1. Rh2 *`);
+    const r2 = (await analyzeGame(fen2, mainline(g2.root), 10, () => {}, { cancelled: false }))!;
+    expect(r2.moves[0].cls).toBe('best');
+
+    // Black king in the corner with a single legal move (Kg8)
+    const fen3 = '7k/8/6K1/8/8/8/8/R7 b - - 0 1';
+    const g3 = parseGame(`[FEN "${fen3}"]\n[SetUp "1"]\n\n1... Kg8 *`);
+    const r3 = (await analyzeGame(fen3, mainline(g3.root), 10, () => {}, { cancelled: false }))!;
+    expect(r3.moves[0]).toMatchObject({ cls: 'forced', acc: 100 });
+  });
+
+  it('returns null when cancelled', async () => {
+    const g = parseGame('1. e4 e5 *');
+    expect(await analyzeGame(START_FEN, mainline(g.root), 10, () => {}, { cancelled: true })).toBeNull();
+  });
+
+  it('knows which classes are errors', () => {
+    expect(isError('mistake')).toBe(true);
+    expect(isError('good')).toBe(false);
+  });
+});
