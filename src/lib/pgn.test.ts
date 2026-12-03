@@ -161,15 +161,19 @@ describe('serializeGame', () => {
     g.root.children[0].comment = 'a } b';
     const text = serializeGame(g);
     expect(parseHeaders(text).White).toBe('A "B" C');
-    expect(parseGame(text).root.children[0].comment).toMatch(/^a ?\) b$/);
+    expect(parseGame(text).root.children[0].comment).toBe('a ) b');
   });
 
-  // Known bug: the final `( ` / ` )` tightening runs over the whole movetext, comments included,
-  // so a comment like "see (a) or ( b )" loses its spaces. Remove `.fails` once that is fixed.
-  it.fails('leaves spaces around parentheses inside comments alone', () => {
+  it('leaves spaces around parentheses inside comments alone', () => {
     const g = parseGame('1. e4 *');
     g.root.children[0].comment = 'see ( b )';
     expect(parseGame(serializeGame(g)).root.children[0].comment).toBe('see ( b )');
+  });
+
+  it('writes variation brackets tight against their moves', () => {
+    const text = serializeGame(parseGame('[Event "x"]\n\n1. e4 (1. d4 d5) (1. c4 {English}) e5 *'));
+    expect(text).toContain('(1. d4 d5)');
+    expect(text).toContain('(1. c4 {English})');
   });
 
   it('wraps lines at about 80 characters', () => {
