@@ -8,14 +8,17 @@ import { PoolSwitch } from './PoolSwitch';
 
 const dateKey = (d: string) => d.replace(/\?/g, '0');
 
+// How many games the form tile and the "Letzte Partien" list cover – one number, so both show the same span.
+const RECENT = 10;
+
 export function HomeView() {
   const { games, allGames, pool, settings, bg } = useStore();
   const { cards } = useCards();
 
   const d = useMemo(() => {
-    const recent = [...games].sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date)) || b.added - a.added).slice(0, 12);
+    const recent = [...games].sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date)) || b.added - a.added).slice(0, RECENT);
     const mine = games.filter(g => mySide(g)).sort((a, b) => dateKey(b.date).localeCompare(dateKey(a.date)));
-    const last = mine.filter(g => g.result !== '*').slice(0, 10);
+    const last = mine.filter(g => g.result !== '*').slice(0, RECENT);
     let w = 0, dr = 0, l = 0;
     const outcomes: string[] = [];
     for (const g of last) {
