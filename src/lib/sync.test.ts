@@ -161,6 +161,18 @@ describe('syncNow', () => {
     await a;
   });
 
+  it('reports a missing repository even when there is nothing to upload', async () => {
+    gh.status = 404;
+    await expect(syncNow()).rejects.toThrow('nicht gefunden');
+  });
+
+  it('syncs into an empty repository', async () => {
+    gh.refs.clear();
+    await importPgnText(SCHOLARS_MATE, 'PGN');
+    expect((await syncNow()).pushed).toBe(1);
+    expect(Object.keys(gh.files('caissa-data'))).toHaveLength(1);
+  });
+
   it('refuses to run without config', async () => {
     setSyncConfig(null);
     await expect(syncNow()).rejects.toThrow('nicht eingerichtet');
