@@ -4,6 +4,7 @@ import { download, nGames } from '../lib/filter';
 import { exportBackup, getSyncConfig, importBackup, setSyncConfig, testSync } from '../lib/sync';
 import { bump, loadGames, runSync, setSettings, state, toast, useStore } from '../lib/store';
 import { Field } from './ui';
+import { buildDetails } from '../lib/build';
 
 export function SettingsView() {
   const { settings, allGames: games, sync } = useStore();
@@ -138,6 +139,7 @@ export function SettingsView() {
 
       <div className="card pad">
         <h3>Über ChessVault2</h3>
+        <p className="muted small mono-line">{buildDetails()}</p>
         <p className="muted small">
           Freie Software (GPL-3.0). Gebaut mit Stockfish (GPL-3.0), Chessground (GPL-3.0), chess.js (BSD-2), Dexie (Apache-2.0), React (MIT), Vite (MIT).
           Eröffnungsnamen: lichess-org/chess-openings (CC0). Alle Analysen laufen lokal in deinem Browser.

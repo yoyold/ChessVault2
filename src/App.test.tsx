@@ -82,12 +82,19 @@ describe('App', () => {
     expect(errors).toEqual([]);
   });
 
+  it('names the running build at the bottom of the sidebar', () => {
+    render(<App />);
+    // The test run defines no build constants, so the tag says the build is an unbuilt one.
+    expect(document.querySelector('.sidebar .build-tag')!.textContent).toBe('Build Entwicklung');
+  });
+
   it('uses the phone layout with the "Mehr" sheet on narrow screens', async () => {
     (window as any).__narrow = true;
     window.dispatchEvent(new Event('resize'));
     render(<App />);
     fireEvent.click(screen.getByText('Mehr'));
     expect(screen.getByRole('dialog', { name: 'Weitere Bereiche' })).toBeTruthy();
+    expect(screen.getByRole('dialog').querySelector('.build-tag')).toBeTruthy();
     fireEvent.click(screen.getAllByText('Statistik')[0]);
     await waitFor(() => expect(state.view).toBe('stats'));
     expect(screen.queryByRole('dialog')).toBeNull();

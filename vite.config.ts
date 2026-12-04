@@ -1,3 +1,4 @@
+import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -75,8 +76,28 @@ const thirdPartyNotices = {
   apply: 'build',
 } as Plugin;
 
+/**
+ * Build identity the app shows at the bottom and in the settings (see `src/lib/build.ts`).
+ * The dev server and the test run define none of it, which reads as an unbuilt run there.
+ */
+function buildInfo() {
+  const pkg = JSON.parse(readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8')) as { version: string };
+  let commit = '';
+  try {
+    commit = execSync('git rev-parse --short HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    // built outside a git checkout
+  }
+  return {
+    __BUILD_VERSION__: JSON.stringify(pkg.version),
+    __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    __BUILD_COMMIT__: JSON.stringify(commit),
+  };
+}
+
 // base './' => runs unchanged on GitHub Pages, Cloudflare Pages, Netlify or locally.
 export default defineConfig({
   base: './',
+  define: buildInfo(),
   plugins: [react(), thirdPartyNotices],
 });
