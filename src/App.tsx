@@ -11,6 +11,7 @@ import { TournamentsView } from './components/TournamentsView';
 import { PlayersView } from './components/PlayersView';
 import { Icon, useMedia } from './components/ui';
 import { runSync, setPlayer, setView, stopBackground, useStore, View } from './lib/store';
+import { buildDetails, buildLabel } from './lib/build';
 import { useBackClose } from './lib/route';
 
 type NavEntry = { id: View; icon: string; label: string };
@@ -61,6 +62,9 @@ export function App() {
     </button>
   );
 
+  // Which build is running: at the bottom of the sidebar, and in the phone sheet, where there is no sidebar.
+  const buildTag = <div className="build-tag" title={buildDetails()}>{buildLabel()}</div>;
+
   return (
     <div className="app">
       <nav className="sidebar">
@@ -90,6 +94,7 @@ export function App() {
           </button>
         )}
         {!phone && syncChip}
+        {!phone && buildTag}
       </nav>
       {phone && sheet && (
         <div className="sheet-back" onMouseDown={e => { if (e.target === e.currentTarget) setSheet(false); }}>
@@ -97,6 +102,7 @@ export function App() {
             <div className="sheet-grip" />
             <div className="sheet-items">{rest.map(navButton)}</div>
             {syncChip}
+            {buildTag}
           </div>
         </div>
       )}
