@@ -59,7 +59,9 @@ Existing users have data under these names; changing them would orphan it:
 - Vitest with jsdom and `fake-indexeddb` (`vitest.config.ts`, setup in `src/test/setup.ts`). Tests sit next to
   the code as `*.test.ts(x)`; shared fixtures in `src/test/fixtures.ts`.
 - `src/lib/*.test.ts` cover the logic; `data.test.ts` runs import, backup, store, repertoires and the position
-  index against the real Dexie schema; `sync.test.ts` runs the GitHub sync against an in-memory fake of the
+  index against the real Dexie schema; `repertoire.test.ts` pins what the repertoire reads out of the games –
+  the statistics, gaps, suggestions and preparation, above all the cases that only hold because both sides are
+  read by position; `sync.test.ts` runs the GitHub sync against an in-memory fake of the
   Git Data API; `report.test.ts` scripts the engine instead of loading Stockfish.
 - `src/App.test.tsx` boots the app on a seeded database and renders every view; it fails on any `console.error`.
 - New logic in `src/lib/` gets a test; a new view gets an entry in the view list of `App.test.tsx`.
