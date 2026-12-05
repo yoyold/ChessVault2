@@ -62,7 +62,8 @@ Existing users have data under these names; changing them would orphan it:
   index against the real Dexie schema; `repertoire.test.ts` pins what the repertoire reads out of the games –
   the statistics, gaps, suggestions and preparation, above all the cases that only hold because both sides are
   read by position; `sync.test.ts` runs the GitHub sync against an in-memory fake of the
-  Git Data API; `report.test.ts` scripts the engine instead of loading Stockfish.
+  Git Data API; `masters.test.ts` and `tablebase.test.ts` do the same for the two Lichess services with a
+  stubbed `fetch` – the rate limit both of them share is pinned in `masters.test.ts` alone; `report.test.ts` scripts the engine instead of loading Stockfish.
 - `src/App.test.tsx` boots the app on a seeded database and renders every view; it fails on any `console.error`.
 - New logic in `src/lib/` gets a test; a new view gets an entry in the view list of `App.test.tsx`.
 - `npm run test:coverage` for the coverage report.
