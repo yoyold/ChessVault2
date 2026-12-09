@@ -95,9 +95,20 @@ function buildInfo() {
   };
 }
 
+/**
+ * Cross-origin isolation for the multi-threaded engine (see `src/lib/isolation.ts`). The dev and
+ * preview servers send the headers themselves; on a static host the service worker adds them.
+ */
+const isolationHeaders = {
+  'Cross-Origin-Opener-Policy': 'same-origin',
+  'Cross-Origin-Embedder-Policy': 'require-corp',
+};
+
 // base './' => runs unchanged on GitHub Pages, Cloudflare Pages, Netlify or locally.
 export default defineConfig({
   base: './',
   define: buildInfo(),
   plugins: [react(), thirdPartyNotices],
+  server: { headers: isolationHeaders },
+  preview: { headers: isolationHeaders },
 });

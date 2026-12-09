@@ -19,32 +19,84 @@ export class Job {
   }
 }
 
+export interface EngineSetup { file: string; threads: number; hash: number }
+
+/** More threads than this gain little for the lite net and only heat the machine. */
+const MAX_THREADS = 16;
+
+/**
+ * Which build to load and how to size it. The multi-threaded build needs SharedArrayBuffer, which
+ * only a cross-origin isolated page gets (see isolation.ts); one core stays free for the interface.
+ * The hash follows the device memory; browsers that do not report it get a phone-safe value on
+ * touch devices and a moderate one elsewhere.
+ */
+export function engineSetup(env: { isolated: boolean; cores?: number; memory?: number; touch?: boolean }): EngineSetup {
+  const threads = env.isolated ? Math.max(1, Math.min(MAX_THREADS, (env.cores ?? 2) - 1)) : 1;
+  const memory = env.memory ?? (env.touch ? 2 : 4);
+  const hash = memory >= 8 ? 128 : memory >= 4 ? 64 : 32;
+  return { file: threads > 1 ? 'stockfish-19-lite.js' : 'stockfish-19-lite-single.js', threads, hash };
+}
+
+const SINGLE: Omit<EngineSetup, 'hash'> = { file: 'stockfish-19-lite-single.js', threads: 1 };
+const START_TIMEOUT = 20000;
+
+/** The setup this browser would start the engine with. */
+export function browserSetup(): EngineSetup {
+  const nav = typeof navigator !== 'undefined' ? navigator as Navigator & { deviceMemory?: number } : undefined;
+  return engineSetup({
+    isolated: globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined',
+    cores: nav?.hardwareConcurrency,
+    memory: nav?.deviceMemory,
+    touch: (nav?.maxTouchPoints ?? 0) > 0,
+  });
+}
+
 export class Engine {
   private worker: Worker | null = null;
   private ready: Promise<void> | null = null;
   private chain: Promise<unknown> = Promise.resolve();
   private listener: ((line: string) => void) | null = null;
   failed = false;
+  /** The build and sizing in use, once the engine has started. */
+  setup: EngineSetup | null = null;
 
   post(cmd: string) { this.worker?.postMessage(cmd); }
 
   private init(): Promise<void> {
     if (this.ready) return this.ready;
-    this.ready = new Promise<void>((resolve, reject) => {
+    const want = browserSetup();
+    // A multi-threaded build that fails to start falls back to the single-threaded one.
+    this.ready = this.start(want).catch(e => {
+      if (want.threads === 1) throw e;
+      return this.start({ ...want, ...SINGLE });
+    }).catch(e => { this.failed = true; throw e; });
+    return this.ready;
+  }
+
+  private start(s: EngineSetup): Promise<void> {
+    this.worker?.terminate();
+    return new Promise<void>((resolve, reject) => {
+      // A build whose threads cannot start may never answer at all.
+      const timer = setTimeout(() => reject(new Error('Engine antwortet nicht')), START_TIMEOUT);
       try {
-        const url = new URL('engine/stockfish-19-lite-single.js', document.baseURI).toString();
-        this.worker = new Worker(url);
-      } catch (e) { this.failed = true; reject(e); return; }
-      this.worker.onerror = e => { this.failed = true; reject(new Error('Engine konnte nicht geladen werden: ' + e.message)); };
+        this.worker = new Worker(new URL('engine/' + s.file, document.baseURI).toString());
+      } catch (e) { clearTimeout(timer); reject(e); return; }
+      this.worker.onerror = e => {
+        e.preventDefault?.();
+        clearTimeout(timer);
+        reject(new Error('Engine konnte nicht geladen werden: ' + e.message));
+      };
       this.worker.onmessage = ev => {
         const line = typeof ev.data === 'string' ? ev.data : '';
-        if (line === 'uciok') this.post('isready');
-        else if (line === 'readyok') resolve();
+        if (line === 'uciok') {
+          if (s.threads > 1) this.post(`setoption name Threads value ${s.threads}`);
+          this.post(`setoption name Hash value ${s.hash}`);
+          this.post('isready');
+        } else if (line === 'readyok') { clearTimeout(timer); this.setup = s; resolve(); }
         this.listener?.(line);
       };
       this.post('uci');
     });
-    return this.ready;
   }
 
   /** Starts an analysis. Jobs run strictly one after another; cancel with job.cancel(). */
