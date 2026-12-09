@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatScore, winPct } from './engine';
+import { engineSetup, formatScore, winPct } from './engine';
 
 describe('engine helpers', () => {
   it('formats scores', () => {
@@ -21,5 +21,28 @@ describe('engine helpers', () => {
     expect(winPct({ cp: 100 })).toBeGreaterThan(55);
     expect(winPct({ cp: 5000 })).toBeCloseTo(winPct({ cp: 1500 }));
     expect(winPct({ cp: 300 }) + winPct({ cp: -300 })).toBeCloseTo(100);
+  });
+});
+
+describe('engine setup', () => {
+  it('runs single-threaded without cross-origin isolation', () => {
+    expect(engineSetup({ isolated: false, cores: 8, memory: 8 })).toEqual({ file: 'stockfish-19-lite-single.js', threads: 1, hash: 128 });
+  });
+
+  it('uses all cores but one when isolated', () => {
+    expect(engineSetup({ isolated: true, cores: 8, memory: 8 })).toEqual({ file: 'stockfish-19-lite.js', threads: 7, hash: 128 });
+    expect(engineSetup({ isolated: true, cores: 64 }).threads).toBe(16);
+  });
+
+  it('stays on the single build when only one core would be left', () => {
+    expect(engineSetup({ isolated: true, cores: 2 }).file).toBe('stockfish-19-lite-single.js');
+    expect(engineSetup({ isolated: true }).threads).toBe(1);
+  });
+
+  it('sizes the hash by the device memory', () => {
+    expect(engineSetup({ isolated: false, memory: 2 }).hash).toBe(32);
+    expect(engineSetup({ isolated: false, memory: 4 }).hash).toBe(64);
+    expect(engineSetup({ isolated: false }).hash).toBe(64);
+    expect(engineSetup({ isolated: false, touch: true }).hash).toBe(32);
   });
 });

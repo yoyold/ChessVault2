@@ -5,6 +5,7 @@ import { exportBackup, getSyncConfig, importBackup, setSyncConfig, testSync } fr
 import { bump, loadGames, runSync, setSettings, state, toast, useStore } from '../lib/store';
 import { Field } from './ui';
 import { buildDetails } from '../lib/build';
+import { browserSetup, engine } from '../lib/engine';
 
 export function SettingsView() {
   const { settings, allGames: games, sync } = useStore();
@@ -96,6 +97,7 @@ export function SettingsView() {
               <option value={18}>Gründlich (Tiefe 18)</option><option value={22}>Sehr tief (Tiefe 22)</option>
             </select>
           </Field>
+          <p className="muted small">{engineLine()}</p>
         </div>
       </div>
 
@@ -154,4 +156,11 @@ export function SettingsView() {
       </div>
     </div>
   );
+}
+
+/** Which engine build runs here and how it is sized – the started one, or the one this browser would start. */
+function engineLine(): string {
+  const s = engine.setup ?? browserSetup();
+  return `Stockfish 19 lite · ${s.threads === 1 ? '1 Thread' : `${s.threads} Threads`} · ${s.hash} MB Hash`
+    + (s.threads === 1 && navigator.hardwareConcurrency > 1 ? ' (Mehrkern-Analyse in diesem Browser nicht verfügbar)' : '');
 }
