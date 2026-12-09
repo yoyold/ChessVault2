@@ -15,7 +15,11 @@ export function normMoves(s: string): string {
  */
 const nameList = (s: string) => s.split(';').map(x => norm(x.trim())).filter(Boolean);
 
-export function buildPredicate(f: Filter, positionHits?: Set<number>): (g: GameMeta) => boolean {
+/**
+ * `names` are the owner's names (lower case, see `myNames`); the own-result filter needs them and passes
+ * only games the owner played when it is narrowed.
+ */
+export function buildPredicate(f: Filter, positionHits?: Set<number>, names: string[] = []): (g: GameMeta) => boolean {
   const tests: ((g: GameMeta) => boolean)[] = [];
   if (f.fen.trim() && positionHits) tests.push(g => positionHits.has(g.id!));
   const words = norm(f.q).split(/\s+/).filter(Boolean);
@@ -32,6 +36,12 @@ export function buildPredicate(f: Filter, positionHits?: Set<number>): (g: GameM
   });
   if (!(f.res.w && f.res.d && f.res.b)) tests.push(g =>
     (f.res.w && g.result === '1-0') || (f.res.d && g.result === '1/2-1/2') || (f.res.b && g.result === '0-1'));
+  if (!(f.own.w && f.own.d && f.own.l)) tests.push(g => {
+    const w = names.includes(g.white.toLowerCase()), b = names.includes(g.black.toLowerCase());
+    if (w === b || g.result === '*') return false;
+    if (g.result === '1/2-1/2') return f.own.d;
+    return (g.result === '1-0') === w ? f.own.w : f.own.l;
+  });
   const num = (s: string) => (s.trim() ? parseInt(s, 10) : NaN);
   const yf = num(f.yearFrom), yt = num(f.yearTo);
   if (!isNaN(yf)) tests.push(g => g.year >= yf);
@@ -60,6 +70,7 @@ export function countActive(f: Filter): number {
   let n = 0;
   for (const k of ['white', 'black', 'yearFrom', 'yearTo', 'eloMin', 'eloMax', 'ecoFrom', 'ecoTo', 'opening', 'moves', 'movesMin', 'movesMax', 'tc', 'tag', 'fen'] as const) if (f[k].trim()) n++;
   if (!(f.res.w && f.res.d && f.res.b)) n++;
+  if (!(f.own.w && f.own.d && f.own.l)) n++;
   if (f.favOnly) n++;
   if (f.analyzedOnly) n++;
   return n;

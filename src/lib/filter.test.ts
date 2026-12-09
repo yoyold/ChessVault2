@@ -39,6 +39,17 @@ describe('buildPredicate', () => {
     expect(run({ movesMax: '2' })).toEqual([1, 3]);
   });
 
+  it("filters by the owner's result, only in games the owner played", () => {
+    const me = ['dony, lukas'];
+    const own = (o: Partial<Filter['own']>) => games.filter(buildPredicate({ ...emptyFilter(), own: { w: true, d: true, l: true, ...o } }, undefined, me)).map(g => g.id);
+    expect(own({})).toEqual([1, 2, 3]); // untouched filter keeps everyone's games
+    expect(own({ d: false, l: false })).toEqual([1, 2]); // won with White and with Black
+    expect(own({ w: false })).toEqual([]); // no draw or loss of the owner; game 3 is someone else's
+    const lost = [meta({ id: 4, white: 'Dony, Lukas', black: 'Z', result: '0-1' }), meta({ id: 5, white: 'Z', black: 'Dony, Lukas', result: '1/2-1/2' })];
+    expect(lost.filter(buildPredicate({ ...emptyFilter(), own: { w: false, d: false, l: true } }, undefined, me)).map(g => g.id)).toEqual([4]);
+    expect(lost.filter(buildPredicate({ ...emptyFilter(), own: { w: false, d: true, l: false } }, undefined, me)).map(g => g.id)).toEqual([5]);
+  });
+
   it('filters time control, tag, favourites, analysed games and positions', () => {
     expect(run({ tc: 'Blitz' })).toEqual([2]);
     expect(run({ tag: 'Verein' })).toEqual([1]);
@@ -52,6 +63,7 @@ describe('filter helpers', () => {
   it('counts active criteria', () => {
     expect(countActive(emptyFilter())).toBe(0);
     expect(countActive({ ...emptyFilter(), white: 'x', favOnly: true, res: { w: true, d: false, b: true } })).toBe(3);
+    expect(countActive({ ...emptyFilter(), own: { w: true, d: true, l: false } })).toBe(1);
   });
 
   it('normalises typed moves', () => expect(normMoves('1. e4 c5 2. Nf3+ 0-0')).toBe('e4 c5 Nf3 O-O'));

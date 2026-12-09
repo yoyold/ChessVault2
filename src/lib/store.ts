@@ -31,7 +31,8 @@ export interface Settings {
 
 export interface Filter {
   q: string; white: string; black: string; ignoreColors: boolean;
-  res: { w: boolean; d: boolean; b: boolean };
+  res: { w: boolean; d: boolean; b: boolean }; // by colour: white wins, draw, black wins
+  own: { w: boolean; d: boolean; l: boolean }; // from the owner's side: win, draw, loss
   yearFrom: string; yearTo: string; eloMin: string; eloMax: string;
   ecoFrom: string; ecoTo: string; opening: string; moves: string;
   movesMin: string; movesMax: string; tc: string; tag: string;
@@ -40,7 +41,7 @@ export interface Filter {
 }
 
 export const emptyFilter = (): Filter => ({
-  q: '', white: '', black: '', ignoreColors: true, res: { w: true, d: true, b: true },
+  q: '', white: '', black: '', ignoreColors: true, res: { w: true, d: true, b: true }, own: { w: true, d: true, l: true },
   yearFrom: '', yearTo: '', eloMin: '', eloMax: '', ecoFrom: '', ecoTo: '', opening: '', moves: '',
   movesMin: '', movesMax: '', tc: '', tag: '', fen: '', favOnly: false, analyzedOnly: false,
 });

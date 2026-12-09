@@ -49,7 +49,7 @@ export function DatabaseView() {
   useBackClose(phone && showFilter, () => setShowFilter(false));
 
   const rows = useMemo(() => {
-    const pred = buildPredicate(filter, filter.fen.trim() ? new Set(findPosition(filter.fen.trim()).map(h => h.id)) : undefined);
+    const pred = buildPredicate(filter, filter.fen.trim() ? new Set(findPosition(filter.fen.trim()).map(h => h.id)) : undefined, names);
     const out = games.filter(pred);
     const { key, dir } = sort;
     const val = (g: GameMeta): string | number =>
@@ -60,7 +60,7 @@ export function DatabaseView() {
       return c || (b.id ?? 0) - (a.id ?? 0); // ties: most recently added first
     });
     return out;
-  }, [games, filter, sort, filter.fen.trim() ? indexState.version : 0]);
+  }, [games, filter, sort, names, filter.fen.trim() ? indexState.version : 0]);
 
   useEffect(() => {
     const el = box.current;
@@ -149,8 +149,15 @@ Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dies
       <label className="check"><input type="checkbox" checked={filter.ignoreColors} onChange={e => setFilter({ ignoreColors: e.target.checked })} /> Farben ignorieren</label>
       <Field label="Ergebnis">
         <div className="seg">
-          {([['w', '1–0'], ['d', '½–½'], ['b', '0–1']] as const).map(([k, l]) => (
+          {([['w', 'Weiß siegt'], ['d', 'Remis'], ['b', 'Schwarz siegt']] as const).map(([k, l]) => (
             <button key={k} className={filter.res[k] ? 'on' : ''} onClick={() => setFilter({ res: { ...filter.res, [k]: !filter.res[k] } })}>{l}</button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Mein Ergebnis">
+        <div className="seg" title={names.length ? 'Nur deine eigenen Partien, aus deiner Sicht' : 'Trage unter „Einstellungen“ deinen Namen ein, damit deine Partien erkannt werden.'}>
+          {([['w', 'Siege'], ['d', 'Remis'], ['l', 'Niederlagen']] as const).map(([k, l]) => (
+            <button key={k} className={filter.own[k] ? 'on' : ''} onClick={() => setFilter({ own: { ...filter.own, [k]: !filter.own[k] } })}>{l}</button>
           ))}
         </div>
       </Field>
