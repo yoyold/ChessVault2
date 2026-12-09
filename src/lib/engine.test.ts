@@ -35,11 +35,12 @@ describe('engine setup', () => {
     expect(engineSetup({ isolated: true, cores: 2 })).toMatchObject({ file: 'stockfish-19-lite.js', threads: 1 });
   });
 
-  it('takes the thread count the user picked, up to the cores there are', () => {
+  it('takes the thread count the user picked, also past what the browser reports', () => {
     expect(engineSetup({ isolated: true, cores: 8, wanted: 3 }).threads).toBe(3);
     expect(engineSetup({ isolated: true, cores: 8, wanted: 8 }).threads).toBe(8);
-    expect(engineSetup({ isolated: true, cores: 64, wanted: 32 }).threads).toBe(32);
-    expect(engineSetup({ isolated: true, cores: 4, wanted: 12 }).threads).toBe(4);
+    expect(engineSetup({ isolated: true, cores: 18, wanted: 20 }).threads).toBe(20);
+    expect(engineSetup({ isolated: true, cores: 4, wanted: 40 }).threads).toBe(32);
+    expect(engineSetup({ isolated: true, cores: 64, wanted: 48 }).threads).toBe(48);
     expect(engineSetup({ isolated: true, cores: 8, wanted: 0 }).threads).toBe(7);
     expect(engineSetup({ isolated: false, cores: 8, wanted: 4 }).threads).toBe(1);
   });
