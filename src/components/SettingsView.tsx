@@ -5,7 +5,7 @@ import { exportBackup, getSyncConfig, importBackup, setSyncConfig, testSync } fr
 import { bump, loadGames, runSync, setSettings, state, toast, useStore } from '../lib/store';
 import { Field } from './ui';
 import { buildDetails } from '../lib/build';
-import { browserSetup, engine } from '../lib/engine';
+import { engine, engineCapabilities, engineSetup } from '../lib/engine';
 
 export function SettingsView() {
   const { settings, allGames: games, sync } = useStore();
@@ -97,7 +97,7 @@ export function SettingsView() {
               <option value={18}>Gründlich (Tiefe 18)</option><option value={22}>Sehr tief (Tiefe 22)</option>
             </select>
           </Field>
-          <p className="muted small">{engineLine()}</p>
+          <ThreadsField threads={settings.threads} />
         </div>
       </div>
 
@@ -158,9 +158,23 @@ export function SettingsView() {
   );
 }
 
-/** Which engine build runs here and how it is sized – the started one, or the one this browser would start. */
-function engineLine(): string {
-  const s = engine.setup ?? browserSetup();
-  return `Stockfish 19 lite · ${s.threads === 1 ? '1 Thread' : `${s.threads} Threads`} · ${s.hash} MB Hash`
-    + (s.threads === 1 && navigator.hardwareConcurrency > 1 ? ' (Mehrkern-Analyse in diesem Browser nicht verfügbar)' : '');
+/** The engine's thread count: what this device has, what the engine uses, and a choice of it. */
+function ThreadsField({ threads }: { threads: number }) {
+  const { isolated, cores } = engineCapabilities();
+  const s = engine.plan();
+  const multi = isolated && s.file !== 'stockfish-19-lite-single.js';
+  const auto = engineSetup({ isolated: true, cores }).threads;
+  return (<>
+    <Field label={`Engine-Threads (dieses Gerät hat ${cores} CPU-${cores === 1 ? 'Kern' : 'Kerne'})`}>
+      <select value={multi ? Math.min(threads, cores) : 0} disabled={!multi} onChange={e => setSettings({ threads: +e.target.value })}>
+        <option value={0}>Automatisch ({multi ? auto : 1})</option>
+        {multi && Array.from({ length: cores }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
+      </select>
+    </Field>
+    <p className="muted small">
+      {`Stockfish 19 lite · ${s.threads === 1 ? '1 Thread' : `${s.threads} Threads`} · ${s.hash} MB Hash`}
+      {!multi && cores > 1 ? ' – Mehrkern-Analyse ist in diesem Browser nicht verfügbar.' : ''}
+      {multi && threads >= cores ? ' – alle Kerne belegt, die Oberfläche kann dabei stocken.' : ''}
+    </p>
+  </>);
 }

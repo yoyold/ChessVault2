@@ -32,11 +32,16 @@ describe('engine setup', () => {
   it('uses all cores but one when isolated', () => {
     expect(engineSetup({ isolated: true, cores: 8, memory: 8 })).toEqual({ file: 'stockfish-19-lite.js', threads: 7, hash: 128 });
     expect(engineSetup({ isolated: true, cores: 64 }).threads).toBe(16);
+    expect(engineSetup({ isolated: true, cores: 2 })).toMatchObject({ file: 'stockfish-19-lite.js', threads: 1 });
   });
 
-  it('stays on the single build when only one core would be left', () => {
-    expect(engineSetup({ isolated: true, cores: 2 }).file).toBe('stockfish-19-lite-single.js');
-    expect(engineSetup({ isolated: true }).threads).toBe(1);
+  it('takes the thread count the user picked, up to the cores there are', () => {
+    expect(engineSetup({ isolated: true, cores: 8, wanted: 3 }).threads).toBe(3);
+    expect(engineSetup({ isolated: true, cores: 8, wanted: 8 }).threads).toBe(8);
+    expect(engineSetup({ isolated: true, cores: 64, wanted: 32 }).threads).toBe(32);
+    expect(engineSetup({ isolated: true, cores: 4, wanted: 12 }).threads).toBe(4);
+    expect(engineSetup({ isolated: true, cores: 8, wanted: 0 }).threads).toBe(7);
+    expect(engineSetup({ isolated: false, cores: 8, wanted: 4 }).threads).toBe(1);
   });
 
   it('sizes the hash by the device memory', () => {

@@ -5,7 +5,7 @@ import { parseGame, serializeGame } from './pgn';
 import { isOnline, metaFromPgn, normalizeDate } from './meta';
 import { openingOfMoves } from './openings';
 import { analyzeGame, errorCounts, Report } from './report';
-import type { Job } from './engine';
+import { engine, type Job } from './engine';
 import { getSyncConfig, syncNow } from './sync';
 import { DEFAULT_BOTS } from './annotator';
 import { onIndexChange, syncIndex } from './posindex';
@@ -25,6 +25,8 @@ export interface Settings {
   focus: boolean;
   scale: number;
   bots: string; // annotator names counted as engine/bot (see annotator.ts)
+  /** Engine threads, 0 = automatic (all cores but one). Only the multi-threaded build uses it. */
+  threads: number;
 }
 
 export interface Filter {
@@ -83,7 +85,7 @@ interface State {
   reportRun: ReportRun | null;
 }
 
-const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, focus: false, scale: 1.3, bots: DEFAULT_BOTS };
+const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, focus: false, scale: 1.3, bots: DEFAULT_BOTS, threads: 0 };
 
 function loadSettings(): Settings {
   try { return { ...defaultSettings, ...JSON.parse(localStorage.getItem('caissa.settings') || '{}') }; }
@@ -165,6 +167,7 @@ async function applyRoute(r: Route | null) {
 export function setSettings(p: Partial<Settings>) {
   state.settings = { ...state.settings, ...p };
   localStorage.setItem('caissa.settings', JSON.stringify(state.settings));
+  engine.setThreads(state.settings.threads);
   applyLook();
   bump();
 }
@@ -492,6 +495,7 @@ function applyLook() {
 
 export async function initApp() {
   applyLook();
+  engine.setThreads(state.settings.threads);
   // Closing or reloading the tab takes a running report with it – the only thing worth holding the
   // page open for, so nothing else asks here.
   window.addEventListener('beforeunload', e => { if (state.reportRun) { e.preventDefault(); e.returnValue = ''; } });

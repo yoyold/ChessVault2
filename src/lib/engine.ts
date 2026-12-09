@@ -21,34 +21,47 @@ export class Job {
 
 export interface EngineSetup { file: string; threads: number; hash: number }
 
-/** More threads than this gain little for the lite net and only heat the machine. */
-const MAX_THREADS = 16;
+const MULTI = 'stockfish-19-lite.js';
+/** More threads than this gain little for the lite net and only heat the machine – the automatic choice stops here. */
+const AUTO_MAX_THREADS = 16;
+
+export interface EngineEnv {
+  isolated: boolean; cores?: number; memory?: number; touch?: boolean;
+  /** Threads the user asked for; 0 or missing = automatic. */
+  wanted?: number;
+}
 
 /**
  * Which build to load and how to size it. The multi-threaded build needs SharedArrayBuffer, which
- * only a cross-origin isolated page gets (see isolation.ts); one core stays free for the interface.
- * The hash follows the device memory; browsers that do not report it get a phone-safe value on
- * touch devices and a moderate one elsewhere.
+ * only a cross-origin isolated page gets (see isolation.ts). Automatically one core stays free for the
+ * interface; a number the user picked is only capped at the cores there are. The hash follows the
+ * device memory; browsers that do not report it get a phone-safe value on touch devices and a
+ * moderate one elsewhere.
  */
-export function engineSetup(env: { isolated: boolean; cores?: number; memory?: number; touch?: boolean }): EngineSetup {
-  const threads = env.isolated ? Math.max(1, Math.min(MAX_THREADS, (env.cores ?? 2) - 1)) : 1;
+export function engineSetup(env: EngineEnv): EngineSetup {
+  const cores = env.cores ?? 2;
+  const threads = !env.isolated ? 1
+    : env.wanted && env.wanted > 0 ? Math.min(env.wanted, cores)
+    : Math.max(1, Math.min(AUTO_MAX_THREADS, cores - 1));
   const memory = env.memory ?? (env.touch ? 2 : 4);
   const hash = memory >= 8 ? 128 : memory >= 4 ? 64 : 32;
-  return { file: threads > 1 ? 'stockfish-19-lite.js' : 'stockfish-19-lite-single.js', threads, hash };
+  return { file: env.isolated ? MULTI : SINGLE.file, threads, hash };
 }
 
 const SINGLE: Omit<EngineSetup, 'hash'> = { file: 'stockfish-19-lite-single.js', threads: 1 };
 const START_TIMEOUT = 20000;
 
-/** The setup this browser would start the engine with. */
-export function browserSetup(): EngineSetup {
-  const nav = typeof navigator !== 'undefined' ? navigator as Navigator & { deviceMemory?: number } : undefined;
-  return engineSetup({
+/** What this browser offers: whether the multi-threaded build can run, and how many cores it reports. */
+export function engineCapabilities(): { isolated: boolean; cores: number } {
+  return {
     isolated: globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined',
-    cores: nav?.hardwareConcurrency,
-    memory: nav?.deviceMemory,
-    touch: (nav?.maxTouchPoints ?? 0) > 0,
-  });
+    cores: (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1,
+  };
+}
+
+function browserSetup(wanted: number): EngineSetup {
+  const nav = typeof navigator !== 'undefined' ? navigator as Navigator & { deviceMemory?: number } : undefined;
+  return engineSetup({ ...engineCapabilities(), memory: nav?.deviceMemory, touch: (nav?.maxTouchPoints ?? 0) > 0, wanted });
 }
 
 export class Engine {
@@ -59,15 +72,27 @@ export class Engine {
   failed = false;
   /** The build and sizing in use, once the engine has started. */
   setup: EngineSetup | null = null;
+  private wanted = 0;
+  private fellBack = false;
 
   post(cmd: string) { this.worker?.postMessage(cmd); }
 
+  /** Threads for the multi-threaded build, 0 = automatic. Takes effect with the next analysis. */
+  setThreads(n: number) { this.wanted = n; }
+
+  /** The setup the next analysis runs with. */
+  plan(): EngineSetup {
+    const s = browserSetup(this.wanted);
+    return this.fellBack ? { ...s, ...SINGLE } : s;
+  }
+
   private init(): Promise<void> {
     if (this.ready) return this.ready;
-    const want = browserSetup();
+    const want = this.plan();
     // A multi-threaded build that fails to start falls back to the single-threaded one.
     this.ready = this.start(want).catch(e => {
-      if (want.threads === 1) throw e;
+      if (want.file === SINGLE.file) throw e;
+      this.fellBack = true;
       return this.start({ ...want, ...SINGLE });
     }).catch(e => { this.failed = true; throw e; });
     return this.ready;
@@ -89,7 +114,7 @@ export class Engine {
       this.worker.onmessage = ev => {
         const line = typeof ev.data === 'string' ? ev.data : '';
         if (line === 'uciok') {
-          if (s.threads > 1) this.post(`setoption name Threads value ${s.threads}`);
+          if (s.file === MULTI) this.post(`setoption name Threads value ${s.threads}`);
           this.post(`setoption name Hash value ${s.hash}`);
           this.post('isready');
         } else if (line === 'readyok') { clearTimeout(timer); this.setup = s; resolve(); }
@@ -136,6 +161,12 @@ export class Engine {
         }
       };
       job.started = true;
+      // A changed thread count applies between two searches, never during one.
+      const threads = this.plan().threads;
+      if (this.setup?.file === MULTI && this.setup.threads !== threads) {
+        this.post(`setoption name Threads value ${threads}`);
+        this.setup = { ...this.setup, threads };
+      }
       this.post(`setoption name MultiPV value ${multipv}`);
       this.post(`position fen ${fen}`);
       this.post(opts.movetime ? `go movetime ${opts.movetime}` : `go depth ${opts.depth ?? 16}`);
