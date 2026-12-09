@@ -5,7 +5,7 @@ import { exportBackup, getSyncConfig, importBackup, setSyncConfig, testSync } fr
 import { bump, loadGames, runSync, setSettings, state, toast, useStore } from '../lib/store';
 import { Field } from './ui';
 import { buildDetails } from '../lib/build';
-import { engine, engineCapabilities, engineSetup } from '../lib/engine';
+import { engine, engineCapabilities, engineSetup, maxThreads } from '../lib/engine';
 
 export function SettingsView() {
   const { settings, allGames: games, sync } = useStore();
@@ -164,17 +164,24 @@ function ThreadsField({ threads }: { threads: number }) {
   const s = engine.plan();
   const multi = isolated && s.file !== 'stockfish-19-lite-single.js';
   const auto = engineSetup({ isolated: true, cores }).threads;
-  return (<>
-    <Field label={`Engine-Threads (dieses Gerät hat ${cores} CPU-${cores === 1 ? 'Kern' : 'Kerne'})`}>
-      <select value={multi ? Math.min(threads, cores) : 0} disabled={!multi} onChange={e => setSettings({ threads: +e.target.value })}>
+  const max = maxThreads(cores);
+  return (<div>
+    <Field label="Engine-Threads">
+      <select value={multi ? Math.min(threads, max) : 0} disabled={!multi} onChange={e => setSettings({ threads: +e.target.value })}>
         <option value={0}>Automatisch ({multi ? auto : 1})</option>
-        {multi && Array.from({ length: cores }, (_, i) => i + 1).map(n => <option key={n} value={n}>{n}</option>)}
+        {multi && Array.from({ length: max }, (_, i) => i + 1).map(n =>
+          <option key={n} value={n}>{n > cores ? `${n} (mehr als gemeldet)` : n}</option>)}
       </select>
     </Field>
     <p className="muted small">
       {`Stockfish 19 lite · ${s.threads === 1 ? '1 Thread' : `${s.threads} Threads`} · ${s.hash} MB Hash`}
       {!multi && cores > 1 ? ' – Mehrkern-Analyse ist in diesem Browser nicht verfügbar.' : ''}
-      {multi && threads >= cores ? ' – alle Kerne belegt, die Oberfläche kann dabei stocken.' : ''}
+      {multi && threads === cores ? ' – alle gemeldeten Prozessoren belegt, die Oberfläche kann dabei stocken.' : ''}
+      {multi && threads > cores ? ' – mehr Threads, als der Browser meldet: nur sinnvoll, wenn der Rechner wirklich so viele logische Prozessoren hat.' : ''}
+      <br />
+      Der Browser meldet {cores === 1 ? '1 logischen Prozessor' : `${cores} logische Prozessoren`} – im Task-Manager
+      „Logische Prozessoren“, nicht „Kerne“. Manche Browser melden weniger, als der Rechner hat (Brave würfelt den Wert,
+      Schutz gegen Fingerprinting senkt ihn); dann lässt sich die Zahl trotzdem höher stellen.
     </p>
-  </>);
+  </div>);
 }

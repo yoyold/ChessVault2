@@ -24,6 +24,11 @@ export interface EngineSetup { file: string; threads: number; hash: number }
 const MULTI = 'stockfish-19-lite.js';
 /** More threads than this gain little for the lite net and only heat the machine – the automatic choice stops here. */
 const AUTO_MAX_THREADS = 16;
+/**
+ * The most threads one can pick. Browsers may report fewer logical processors than the machine has
+ * (Brave randomises the value, fingerprinting protection lowers it), so a pick may go past the report.
+ */
+export const maxThreads = (cores: number) => Math.max(cores, 32);
 
 export interface EngineEnv {
   isolated: boolean; cores?: number; memory?: number; touch?: boolean;
@@ -34,14 +39,14 @@ export interface EngineEnv {
 /**
  * Which build to load and how to size it. The multi-threaded build needs SharedArrayBuffer, which
  * only a cross-origin isolated page gets (see isolation.ts). Automatically one core stays free for the
- * interface; a number the user picked is only capped at the cores there are. The hash follows the
+ * interface; a number the user picked is taken as it is, up to maxThreads. The hash follows the
  * device memory; browsers that do not report it get a phone-safe value on touch devices and a
  * moderate one elsewhere.
  */
 export function engineSetup(env: EngineEnv): EngineSetup {
   const cores = env.cores ?? 2;
   const threads = !env.isolated ? 1
-    : env.wanted && env.wanted > 0 ? Math.min(env.wanted, cores)
+    : env.wanted && env.wanted > 0 ? Math.min(env.wanted, maxThreads(cores))
     : Math.max(1, Math.min(AUTO_MAX_THREADS, cores - 1));
   const memory = env.memory ?? (env.touch ? 2 : 4);
   const hash = memory >= 8 ? 128 : memory >= 4 ? 64 : 32;
@@ -51,7 +56,7 @@ export function engineSetup(env: EngineEnv): EngineSetup {
 const SINGLE: Omit<EngineSetup, 'hash'> = { file: 'stockfish-19-lite-single.js', threads: 1 };
 const START_TIMEOUT = 20000;
 
-/** What this browser offers: whether the multi-threaded build can run, and how many cores it reports. */
+/** What this browser offers: whether the multi-threaded build can run, and how many logical processors it reports. */
 export function engineCapabilities(): { isolated: boolean; cores: number } {
   return {
     isolated: globalThis.crossOriginIsolated === true && typeof SharedArrayBuffer !== 'undefined',
