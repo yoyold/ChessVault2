@@ -15,5 +15,6 @@ self.addEventListener('fetch', e => {
     headers.set('Cross-Origin-Opener-Policy', 'same-origin');
     headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
     return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
-  }));
+  }, () => Response.error())); // offline or aborted: the same network error as without the worker,
+                               // but no unhandled rejection
 });
