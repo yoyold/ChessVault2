@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { detectOnline, dupKeys, eventKey, isOnline, metaFromPgn, nameKey, normalizeDate, timeClass } from './meta';
+import fc from 'fast-check';
+import { detectOnline, dupKeys, editions, eventKey, isOnline, metaFromPgn, nameKey, normalizeDate, timeClass } from './meta';
 import { SCHOLARS_MATE } from '../test/fixtures';
 
 describe('normalizeDate', () => {
@@ -77,5 +78,48 @@ describe('metaFromPgn', () => {
 
   it('keeps an unknown result as *', () => {
     expect(metaFromPgn('[Result "2-0"]\n\n1. e4 *', 'x').result).toBe('*');
+  });
+});
+
+describe('editions', () => {
+  const split = (name: string, dates: string[]) => editions(name, dates, d => d);
+
+  it('keeps a name with a year or season together however long the pauses are', () => {
+    expect(split('smm 2011/12', ['2011.03.13', '2011.09.25', '2012.01.22'])).toHaveLength(1);
+    expect(split('smm 2010/11', ['2011.02.13', '2011.10.16'])).toHaveLength(1);
+    expect(split('club open 2024', ['2024.01.05', '2024.12.20'])).toHaveLength(1);
+    expect(split('vm 23/24', ['2023.09.01', '2024.06.01'])).toHaveLength(1);
+  });
+
+  it('splits a name without a year by the pauses between games', () => {
+    // across New Year with a short break: one season
+    expect(split('vereinsmeisterschaft', ['2023.10.01', '2023.12.10', '2024.02.01'])).toHaveLength(1);
+    // a winter break over 100 days that crosses New Year starts a new edition
+    expect(split('vereinsmeisterschaft', ['2023.09.25', '2024.01.22'])).toHaveLength(2);
+    // over 240 days always does
+    expect(split('vereinsmeisterschaft', ['2023.02.13', '2023.10.16'])).toHaveLength(2);
+    // February to September of one year stays together
+    expect(split('vereinsmeisterschaft', ['2023.02.01', '2023.09.20'])).toHaveLength(1);
+  });
+
+  it('puts undated games into the latest edition', () => {
+    expect(split('vereinsmeisterschaft', ['2022.03.01', '????.??.??', '2023.03.01'])).toEqual([['2022.03.01'], ['2023.03.01', '????.??.??']]);
+    expect(split('vereinsmeisterschaft', ['????.??.??'])).toEqual([['????.??.??']]);
+    expect(split('vereinsmeisterschaft', [])).toEqual([]);
+  });
+
+  describe('properties', () => {
+    const date = fc.tuple(fc.integer({ min: 2000, max: 2030 }), fc.integer({ min: 1, max: 12 }), fc.integer({ min: 1, max: 28 }))
+      .map(([y, m, d]) => `${y}.${String(m).padStart(2, '0')}.${String(d).padStart(2, '0')}`);
+    const item = fc.oneof(date, fc.constant('????.??.??'));
+    const name = fc.constantFrom('vereinsmeisterschaft', 'smm 2011/12', 'open 2024', 'blitz');
+
+    it('partitions the games into non-empty editions', () => {
+      fc.assert(fc.property(name, fc.array(item, { maxLength: 30 }), (n, dates) => {
+        const eds = split(n, dates);
+        expect(eds.every(e => e.length > 0)).toBe(true);
+        expect(eds.flat().sort()).toEqual([...dates].sort());
+      }));
+    });
   });
 });

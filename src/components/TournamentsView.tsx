@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { GameMeta } from '../lib/db';
 import { mySide, openGame, setPlayer, setView, useStore } from '../lib/store';
-import { eventKey } from '../lib/meta';
+import { editions, eventKey } from '../lib/meta';
 import { resultLabel } from '../lib/filter';
 import { PoolSwitch } from './PoolSwitch';
 
@@ -13,8 +13,6 @@ interface Tournament {
   delta: number | null; deltaN: number;
 }
 
-const GAP_DAYS = 240; // a pause this long always starts a new edition
-const YEAR_GAP_DAYS = 100; // … a shorter one only if the calendar year changed in between
 const dateKey = (d: string) => d.replace(/\?/g, '0');
 const fmtDate = (d: string) => {
   const [y, m, day] = d.split('.');
@@ -48,26 +46,10 @@ function build(games: GameMeta[], names: string[]): Tournament[] {
     const list = byName.get(key);
     if (list) list.push(row); else byName.set(key, [row]);
   }
-  // One name can stand for several editions ("Vereinsmeisterschaft"). Editions are told apart by time:
-  // a long pause between consecutive games starts a new one (see GAP_DAYS / YEAR_GAP_DAYS). This keeps a
-  // season that runs across New Year together but separates a yearly event played February to September.
-  // Games without a date join the most recent edition.
+  // One name can stand for several editions ("Vereinsmeisterschaft"); see `editions`.
   const map = new Map<string, Row[]>();
-  const time = (r: Row) => Date.parse(r.g.date.replace(/\?\?/g, '01').replace(/\./g, '-'));
   for (const [name, rows] of byName) {
-    const dated = rows.filter(r => !isNaN(time(r))).sort((a, b) => time(a) - time(b));
-    const undated = rows.filter(r => isNaN(time(r)));
-    let n = 0, prev = NaN;
-    for (const r of dated) {
-      const gap = (time(r) - prev) / 86400000;
-      const newYear = !isNaN(prev) && new Date(prev).getFullYear() !== new Date(time(r)).getFullYear();
-      if (gap > GAP_DAYS || (newYear && gap > YEAR_GAP_DAYS)) n++;
-      prev = time(r);
-      const k = `${name}|${n}`;
-      const l = map.get(k);
-      if (l) l.push(r); else map.set(k, [r]);
-    }
-    if (undated.length) { const k = `${name}|${n}`; map.set(k, [...(map.get(k) ?? []), ...undated]); }
+    editions(name, rows, r => r.g.date).forEach((ed, n) => map.set(`${name}|${n}`, ed));
   }
   const out: Tournament[] = [];
   for (const [key, rows] of map) {
