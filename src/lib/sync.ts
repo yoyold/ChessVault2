@@ -1,6 +1,9 @@
 // Cross-device sync through a private GitHub repository.
 // The database lives there as 64 JSON shards (shards/00.json … 3f.json) on a branch of its own.
-// Every sync writes a commit WITHOUT a parent and force-moves the branch, so the repository does not grow.
+// Every sync writes a commit WITHOUT a parent and force-moves the branch, so the branch never builds up a history.
+// Instead the state of each day is kept as a tag (`caissa-snapshot-YYYY-MM-DD`, moved along with every push of that
+// day), and only the newest SNAPSHOT_KEEP of them survive – so the repository grows by at most the shards changed
+// per day, and any of those days can be restored (`restoreSnapshot`).
 // Conflicts: per game the most recent change wins; deletions travel as tombstones.
 import { db, GameMeta, kvGet, kvSet, SHARDS } from './db';
 import type { Report } from './report';
@@ -40,6 +43,7 @@ async function gh(cfg: SyncConfig, path: string, init: RequestInit & { raw?: boo
     try { msg = (await res.json()).message || msg; } catch { /* ignore */ }
     throw new HttpError(res.status, msg);
   }
+  if (res.status === 204) return null;
   return init.raw ? res.text() : res.json();
 }
 
@@ -229,11 +233,112 @@ async function doSync(onStatus: (s: string) => void): Promise<SyncResult> {
     await kvSet('syncState', { repo: `${cfg.repo}#${cfg.branch}`, tree: last });
     await db.games.where('dirty').equals(1).and(g => g.updated <= snapshot).modify({ dirty: 0 });
     pushed += dirty.length;
+    onStatus('Sichere Tagesstand …');
+    await keepSnapshot(cfg, commit.sha);
     break;
   }
   await kvSet('lastSync', Date.now());
   onStatus('');
   return { pulled, pushed, inbox, inboxMerged };
+}
+
+// ---------- Daily snapshots ----------
+export const SNAPSHOT_PREFIX = 'caissa-snapshot-';
+/** How many snapshot tags are kept; older ones are deleted, which lets GitHub drop their data. */
+export const SNAPSHOT_KEEP = 30;
+
+export interface Snapshot { name: string; day: string; time?: string; sha: string }
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const localDay = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+async function setTag(cfg: SyncConfig, name: string, sha: string) {
+  try {
+    await gh(cfg, `/git/refs/tags/${name}`, { method: 'PATCH', body: JSON.stringify({ sha, force: true }) });
+  } catch (e) {
+    if (!(e instanceof HttpError && (e.status === 422 || e.status === 404))) throw e; // the tag does not exist yet
+    await gh(cfg, '/git/refs', { method: 'POST', body: JSON.stringify({ ref: `refs/tags/${name}`, sha }) });
+  }
+}
+
+async function snapshots(cfg: SyncConfig): Promise<Snapshot[]> {
+  const refs: { ref: string; object: { sha: string } }[] = await gh(cfg, `/git/matching-refs/tags/${SNAPSHOT_PREFIX}?per_page=100`);
+  const out: Snapshot[] = [];
+  for (const r of refs) {
+    const name = r.ref.replace(/^refs\/tags\//, '');
+    const m = name.slice(SNAPSHOT_PREFIX.length).match(/^(\d{4}-\d{2}-\d{2})(?:T(\d{2})(\d{2}))?$/);
+    if (m) out.push({ name, day: m[1], time: m[2] ? `${m[2]}:${m[3]}` : undefined, sha: r.object.sha });
+  }
+  return out.sort((a, b) => (a.name < b.name ? 1 : -1)); // newest first
+}
+
+/** Points today's snapshot tag at the commit just pushed and deletes the tags beyond SNAPSHOT_KEEP. */
+async function keepSnapshot(cfg: SyncConfig, sha: string) {
+  await setTag(cfg, SNAPSHOT_PREFIX + localDay(new Date()), sha);
+  for (const old of (await snapshots(cfg)).slice(SNAPSHOT_KEEP))
+    await gh(cfg, `/git/refs/tags/${old.name}`, { method: 'DELETE' });
+}
+
+/** The snapshots kept in the data repository, newest first. */
+export async function listSnapshots(): Promise<Snapshot[]> {
+  const cfg = getSyncConfig();
+  if (!cfg) throw new Error('Sync ist nicht eingerichtet.');
+  try { return await snapshots(cfg); } catch (e) { throw explain(e); }
+}
+
+/**
+ * Makes a snapshot the current state on every device: its games come back as they were, games added since are
+ * deleted. Unlike a backup this does not merge – the restored versions get a fresh time stamp so they win
+ * everywhere. The state being replaced is synced first and kept as a snapshot of its own ("…THHMM").
+ */
+export async function restoreSnapshot(name: string, onStatus: (s: string) => void = () => {}): Promise<{ restored: number; removed: number }> {
+  const cfg = getSyncConfig();
+  if (!cfg) throw new Error('Sync ist nicht eingerichtet.');
+  const syncFresh = async () => { while (running) await running.catch(() => {}); return syncNow(onStatus); };
+  try {
+    await syncFresh();
+    let head: string | null = null;
+    try { head = (await gh(cfg, `/git/ref/heads/${cfg.branch}`)).object.sha; }
+    catch (e) { if (!(e instanceof HttpError && (e.status === 404 || e.status === 409))) throw e; }
+    const now = new Date();
+    if (head) await setTag(cfg, `${SNAPSHOT_PREFIX}${localDay(now)}T${pad(now.getHours())}${pad(now.getMinutes())}`, head);
+
+    onStatus('Lade Stand …');
+    const commit = await gh(cfg, `/git/commits/${(await gh(cfg, `/git/ref/tags/${name}`)).object.sha}`);
+    const tree = await gh(cfg, `/git/trees/${commit.tree.sha}?recursive=1`);
+    const files = tree.tree.filter((t: any) => t.type === 'blob' && t.path.startsWith('shards/'));
+    const records: SyncRecord[] = [];
+    for (let i = 0; i < files.length; i++) {
+      onStatus(`Lade Paket ${i + 1}/${files.length} …`);
+      records.push(...JSON.parse(await gh(cfg, `/git/blobs/${files[i].sha}`, { raw: true })));
+    }
+    const r = await applySnapshot(records);
+    await syncFresh();
+    return r;
+  } catch (e) { throw explain(e); }
+}
+
+async function applySnapshot(records: SyncRecord[]): Promise<{ restored: number; removed: number }> {
+  return db.transaction('rw', db.games, db.pgns, db.reports, async () => {
+    const local = await db.games.toArray();
+    let now = Date.now();
+    for (const g of local) if (g.updated >= now) now = g.updated + 1;
+    const byUid = new Map(local.map(g => [g.uid, g]));
+    // games that did not exist yet (or only as a tombstone) in the snapshot are deleted
+    const inSnap = new Set(records.filter(r => !r.deleted).map(r => r.uid));
+    const gone = local.filter(g => !g.deleted && !inSnap.has(g.uid));
+    await db.games.bulkPut(gone.map(g => ({ ...g, deleted: true, moves: '', opening: '', tags: [], updated: now, dirty: 1 as const })));
+    await db.pgns.bulkDelete(gone.map(g => g.id!));
+    await db.reports.bulkDelete(gone.map(g => g.id!));
+    // every game the snapshot holds in another version than this device comes back with a time stamp that wins
+    const changed = records.filter(r => {
+      if (r.deleted) return false;
+      const l = byUid.get(r.uid);
+      return !l || l.deleted || l.updated !== r.updated;
+    });
+    const restored = await mergeRemote(changed.map(r => ({ ...r, updated: now })), 1);
+    return { restored, removed: gone.length };
+  });
 }
 
 /** Full backup (games, variations, reports, training state, tags) as a single JSON file. */

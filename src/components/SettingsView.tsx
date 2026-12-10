@@ -1,11 +1,16 @@
 import { useState } from 'react';
 import { db } from '../lib/db';
 import { download, nGames } from '../lib/filter';
-import { exportBackup, getSyncConfig, importBackup, setSyncConfig, testSync } from '../lib/sync';
+import { exportBackup, getSyncConfig, importBackup, listSnapshots, restoreSnapshot, setSyncConfig, Snapshot, testSync } from '../lib/sync';
 import { bump, loadGames, runSync, setSettings, state, toast, useStore } from '../lib/store';
 import { Field } from './ui';
 import { buildDetails } from '../lib/build';
 import { engine, engineCapabilities, engineSetup, maxThreads } from '../lib/engine';
+
+const snapLabel = (s: Snapshot) => {
+  const date = new Date(`${s.day}T00:00`).toLocaleDateString('de', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+  return s.time ? `${date}, ${s.time} (vor Wiederherstellung)` : date;
+};
 
 export function SettingsView() {
   const { settings, allGames: games, sync } = useStore();
@@ -14,6 +19,8 @@ export function SettingsView() {
   const [token, setToken] = useState(cfg?.token ?? '');
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [snaps, setSnaps] = useState<Snapshot[] | null>(null);
+  const [snap, setSnap] = useState('');
 
   const connect = async () => {
     const c = { repo: repo.trim().replace(/^https:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/$/, ''), token: token.trim(), branch: 'caissa-data' };
@@ -32,6 +39,30 @@ export function SettingsView() {
     if (!confirm('Sync auf diesem Gerät trennen? Die lokalen Partien bleiben erhalten.')) return;
     setSyncConfig(null); setToken('');
     state.sync = { state: 'off', msg: '', last: 0 };
+    bump();
+  };
+  const loadSnapshots = async () => {
+    try {
+      const list = await listSnapshots();
+      setSnaps(list); setSnap(list[0]?.name ?? '');
+    } catch (e: any) { toast('Gesicherte Stände konnten nicht geladen werden: ' + e.message, 'err'); }
+  };
+  const restoreSnap = async () => {
+    const s = snaps?.find(x => x.name === snap);
+    if (!s || !confirm(`Datenbank auf den Stand „${snapLabel(s)}“ zurücksetzen? Das gilt für alle Geräte: Partien, die seitdem dazugekommen sind, werden gelöscht. ` +
+      'Der jetzige Stand wird vorher als eigener Stand gesichert.')) return;
+    state.sync = { ...state.sync, state: 'busy', msg: 'Stelle wieder her …' };
+    bump();
+    try {
+      const r = await restoreSnapshot(s.name, m => { if (m) { state.sync = { ...state.sync, msg: m }; bump(); } });
+      state.sync = { state: 'idle', msg: '', last: Date.now() };
+      await loadGames();
+      toast(`Stand „${snapLabel(s)}“ wiederhergestellt: ${nGames(r.restored)} zurückgeholt, ${nGames(r.removed)} entfernt.`);
+      await loadSnapshots();
+    } catch (e: any) {
+      state.sync = { ...state.sync, state: 'error', msg: e.message };
+      toast('Wiederherstellen fehlgeschlagen: ' + e.message, 'err');
+    }
     bump();
   };
   const exportAll = async () => {
@@ -125,6 +156,19 @@ export function SettingsView() {
         </div>
         {msg && <div className={msg.ok ? 'okmsg' : 'error'}>{msg.text}</div>}
         {sync.state === 'error' && <div className="error">{sync.msg}</div>}
+        {cfg && <>
+          <p className="muted small"><b>Früheren Stand wiederherstellen.</b> Pro Tag wird der letzte synchronisierte Stand aufbewahrt (die letzten 30). Beim Wiederherstellen wird er auf allen Geräten übernommen.</p>
+          <div className="row">
+            {!snaps && <button className="btn" onClick={loadSnapshots}>Gesicherte Stände anzeigen</button>}
+            {snaps && !snaps.length && <span className="muted small">Noch keine gesicherten Stände – sie entstehen beim nächsten Sync mit Änderungen.</span>}
+            {snaps && snaps.length > 0 && <>
+              <select value={snap} onChange={e => setSnap(e.target.value)}>
+                {snaps.map(s => <option key={s.name} value={s.name}>{snapLabel(s)}</option>)}
+              </select>
+              <button className="btn" disabled={sync.state === 'busy' || !snap} onClick={restoreSnap}>Wiederherstellen</button>
+            </>}
+          </div>
+        </>}
         <p className="muted small">Das Token wird nur in diesem Browser gespeichert und ausschließlich an api.github.com gesendet. Bei gleichzeitigen Änderungen gewinnt pro Partie die jüngste.</p>
       </div>
 
