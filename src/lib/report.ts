@@ -8,8 +8,8 @@ export type MoveClass =
   | 'inaccuracy' | 'mistake' | 'blunder';
 
 export const CLASS_INFO: Record<MoveClass, { label: string; symbol: string; color: string }> = {
-  brilliant: { label: 'Brillant', symbol: '!!', color: '#1b9aaa' },
-  great: { label: 'Starker Zug', symbol: '!', color: '#2f8f88' },
+  brilliant: { label: 'Brillant', symbol: '!!', color: '#17a266' },
+  great: { label: 'Starker Zug', symbol: '!', color: '#62a63a' },
   best: { label: 'Bester Zug', symbol: '★', color: '#4c8a50' },
   excellent: { label: 'Ausgezeichnet', symbol: '✓', color: '#6a9a62' },
   good: { label: 'Gut', symbol: '·', color: '#8a9a80' },
@@ -19,6 +19,12 @@ export const CLASS_INFO: Record<MoveClass, { label: string; symbol: string; colo
   mistake: { label: 'Fehler', symbol: '?', color: '#cf6a34' },
   blunder: { label: 'Patzer', symbol: '??', color: '#bf4334' },
 };
+/** The colour of the owner's own move evaluation (NAG 1–6), taken from the report class it stands for. */
+const NAG_CLASS: Record<number, MoveClass> = { 1: 'great', 2: 'mistake', 3: 'brilliant', 4: 'blunder', 6: 'inaccuracy' };
+/** "!?" has no report class of its own – a speculative move, neither error nor highlight. */
+export const INTERESTING_COLOR = '#8e6cc0';
+export const nagColor = (nag: number): string | undefined =>
+  nag === 5 ? INTERESTING_COLOR : NAG_CLASS[nag] ? CLASS_INFO[NAG_CLASS[nag]].color : undefined;
 export const CLASS_ORDER: MoveClass[] = ['brilliant', 'great', 'best', 'excellent', 'good', 'book', 'forced', 'inaccuracy', 'mistake', 'blunder'];
 
 /** A move the player got wrong – the ones the key moments and the training cards are built from. */

@@ -16,7 +16,7 @@ import { bump, saveSession, setSettings, startReport, state, stopReport, toast, 
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, PV, winPct } from '../lib/engine';
 import { findOpening } from '../lib/openings';
-import { CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass } from '../lib/report';
+import { CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass, nagColor } from '../lib/report';
 import { moveNag, NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
 import { addLines, DEFAULT_REP, repName, repsOf, sideName, targetRep, type Side } from '../lib/repertoire';
@@ -414,7 +414,7 @@ export function AnalysisView() {
   // the only one a move in a variation can have, because the report only covers the main line.
   const ownNag = moveNag(cur.nags);
   const badge = !cur.uci ? null
-    : ownNag ? { square: cur.uci.slice(2, 4), color: 'var(--accent)', ink: 'var(--accent-ink)', symbol: NAG_SYMBOL[ownNag] }
+    : ownNag ? { square: cur.uci.slice(2, 4), color: nagColor(ownNag) ?? 'var(--accent)', symbol: NAG_SYMBOL[ownNag] }
     : curMove ? { square: cur.uci.slice(2, 4), color: CLASS_INFO[curMove.cls].color, symbol: CLASS_INFO[curMove.cls].symbol }
     : null;
 
