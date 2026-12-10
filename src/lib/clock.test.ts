@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import { describeTimeControl, fmtClock, formatTimeControl, hasTimes, moveTimes, parseDuration, parseTimeControl, pgnClock, summarize } from './clock';
 import { parseGame } from './pgn';
 import { mainline } from './tree';
@@ -70,5 +71,33 @@ describe('moveTimes', () => {
     const t = moveTimes(mainline(g2.root), parseTimeControl('1/100:50'));
     expect(t[0].bonus).toBe(50);
     expect(t[0].clock).toBe(120);
+  });
+});
+
+describe('properties', () => {
+  const stage = fc.record({
+    moves: fc.option(fc.integer({ min: 1, max: 60 }), { nil: undefined }),
+    base: fc.nat(36000),
+    inc: fc.oneof(fc.nat(60), fc.integer({ min: 1, max: 99 }).map(n => n / 10)),
+  });
+
+  it('formats a time control so it parses back to the same stages', () => {
+    fc.assert(fc.property(fc.array(stage, { minLength: 1, maxLength: 3 }), stages => {
+      expect(parseTimeControl(formatTimeControl(stages))).toEqual(stages);
+    }));
+  });
+
+  it('reads back what the UI shows for a clock', () => {
+    const sec = fc.oneof(fc.nat(100 * 3600), fc.integer({ min: 0, max: 99 }).map(n => n / 10));
+    fc.assert(fc.property(sec, s => { expect(parseDuration(fmtClock(s))).toBeCloseTo(s, 6); }));
+  });
+
+  it('writes PGN clocks as h:mm:ss with optional tenths, never negative', () => {
+    fc.assert(fc.property(fc.double({ min: -100, max: 100 * 3600, noNaN: true }), s => {
+      const t = pgnClock(s);
+      expect(t).toMatch(/^\d+:[0-5]\d:[0-5]\d(\.\d)?$/);
+      const [h, m, r] = t.split(':').map(Number);
+      expect(h * 3600 + m * 60 + r).toBeCloseTo(Math.max(0, Math.round(s * 10) / 10), 6);
+    }));
   });
 });

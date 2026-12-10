@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildCards, buildQueue, NEW_PER_DAY, newState, queueOf, review, startOfDayAfter } from './training';
+import fc from 'fast-check';
+import { buildCards, buildQueue, NEW_PER_DAY, newState, queueOf, review, startOfDayAfter, type Grade } from './training';
 import type { Report } from './report';
 import { meta } from '../test/fixtures';
 
@@ -81,5 +82,35 @@ describe('buildCards', () => {
     expect(buildCards([g1, g2], reports, () => 'w')).toHaveLength(1);
     expect(buildCards([g1], reports, () => null)).toHaveLength(0);
     expect(buildCards([g3], reports, () => 'b')).toHaveLength(0);
+  });
+});
+
+describe('properties', () => {
+  // Any history of grades, reviewed at increasing times.
+  const history = fc.array(fc.tuple(fc.constantFrom<Grade>('again', 'good'), fc.integer({ min: 0, max: 40 * DAY })), { maxLength: 30 });
+
+  it('keeps the scheduling invariants over any review history', () => {
+    fc.assert(fc.property(history, steps => {
+      let s = newState(), now = NOON;
+      for (const [grade, wait] of steps) {
+        now += wait;
+        const prev = s;
+        s = review(s, grade, now);
+        expect(s.due).toBeGreaterThan(now); // never due in the past
+        expect(s.ease).toBeGreaterThanOrEqual(1.3 - 1e-9);
+        expect(s.ease).toBeLessThanOrEqual(2.5);
+        expect(s.interval).toBeLessThanOrEqual(365);
+        expect(s.reviews).toBe(prev.reviews + 1);
+        expect(s.first).toBe(prev.first ?? now);
+        expect(s.lapses).toBeGreaterThanOrEqual(prev.lapses);
+        if (grade === 'good') {
+          expect(s.interval).toBeGreaterThanOrEqual(Math.min(365, prev.interval + 1)); // a good answer never shortens
+          expect(s.streak).toBe(prev.streak + 1);
+          expect(s.due).toBe(startOfDayAfter(now, s.interval));
+        } else {
+          expect(s).toMatchObject({ interval: 0, streak: 0 });
+        }
+      }
+    }));
   });
 });

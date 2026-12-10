@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
 import { buildPredicate, countActive, nGames, normMoves, resultLabel } from './filter';
 import { emptyFilter, type Filter } from './store';
 import { meta } from '../test/fixtures';
@@ -73,5 +74,83 @@ describe('filter helpers', () => {
     expect(nGames(1234)).toBe('1.234 Partien');
     expect(resultLabel('1/2-1/2')).toBe('½–½');
     expect(resultLabel('1-0')).toBe('1–0');
+  });
+});
+
+describe('properties', () => {
+  const name = fc.constantFrom('Dony, Lukas', 'Müller, Jörg', 'MÜLLER, Anna', 'Carlsen, Magnus', '?');
+  const gameArb = fc.record({
+    white: name, black: name, result: fc.constantFrom('1-0', '0-1', '1/2-1/2', '*'), year: fc.integer({ min: 0, max: 2030 }),
+    whiteElo: fc.constantFrom(0, 1500, 1900, 2400), blackElo: fc.constantFrom(0, 1600, 2000, 2700),
+    eco: fc.constantFrom('', 'A00', 'B12', 'C45', 'E99'), opening: fc.constantFrom('', 'Caro-Kann', 'Sizilianisch', 'Königsgambit'),
+    moves: fc.constantFrom('', 'e4', 'e4 c6', 'e4 c6 d4', 'd4 d5'), plies: fc.nat(120), tc: fc.constantFrom('', 'Blitz', 'Klassisch'),
+    tags: fc.subarray(['Verein', 'Turnier']), fav: fc.boolean(), accW: fc.option(fc.constant(90), { nil: undefined }),
+  }).map(p => meta(p));
+
+  // One constraint per filter field, each with a value that matters for the games above.
+  const fields: Record<string, fc.Arbitrary<Partial<Filter>>> = {
+    q: fc.constantFrom('müller', 'DONY', 'caro', 'b12').map(q => ({ q })),
+    white: fc.constantFrom('dony', 'muller; carlsen').map(white => ({ white })),
+    black: fc.constantFrom('jorg', 'anna').map(black => ({ black })),
+    ignoreColors: fc.constant({ ignoreColors: false }),
+    res: fc.record({ w: fc.boolean(), d: fc.boolean(), b: fc.boolean() }).map(res => ({ res })),
+    own: fc.record({ w: fc.boolean(), d: fc.boolean(), l: fc.boolean() }).map(own => ({ own })),
+    yearFrom: fc.integer({ min: 1990, max: 2030 }).map(y => ({ yearFrom: String(y) })),
+    yearTo: fc.integer({ min: 1990, max: 2030 }).map(y => ({ yearTo: String(y) })),
+    eloMin: fc.constantFrom('1500', '2000').map(eloMin => ({ eloMin })),
+    eloMax: fc.constantFrom('1800', '2500').map(eloMax => ({ eloMax })),
+    ecoFrom: fc.constantFrom('B', 'C4', 'A00').map(ecoFrom => ({ ecoFrom })),
+    opening: fc.constantFrom('kann', 'konigs').map(opening => ({ opening })),
+    moves: fc.constantFrom('1. e4', 'e4 c6').map(moves => ({ moves })),
+    movesMin: fc.constantFrom('10', '30').map(movesMin => ({ movesMin })),
+    movesMax: fc.constantFrom('10', '30').map(movesMax => ({ movesMax })),
+    tc: fc.constantFrom('Blitz', 'Klassisch').map(tc => ({ tc })),
+    tag: fc.constant({ tag: 'Verein' }),
+    favOnly: fc.constant({ favOnly: true }),
+    analyzedOnly: fc.constant({ analyzedOnly: true }),
+  };
+  const filterOf = (parts: Partial<Filter>[]): Filter => Object.assign(emptyFilter(), ...parts);
+  const names = ['dony, lukas'];
+
+  it('lets every game through the empty filter', () => {
+    fc.assert(fc.property(gameArb, g => { expect(buildPredicate(emptyFilter(), undefined, names)(g)).toBe(true); }));
+  });
+
+  // ecoTo is left out: it widens a range opened by ecoFrom, so it is not a narrowing field on its own.
+  it('only narrows when one more field is set', () => {
+    const keys = Object.keys(fields);
+    fc.assert(fc.property(
+      // the extra field is one the base filter leaves empty – overwriting a set value may well widen
+      fc.subarray(keys, { maxLength: keys.length - 1 }).chain(on => fc.tuple(
+        fc.tuple(...on.map(k => fields[k])),
+        fc.constantFrom(...keys.filter(k => !on.includes(k))).chain(k => fields[k]),
+      )),
+      fc.array(gameArb, { maxLength: 20 }),
+      ([base, extra], games) => {
+        const wide = buildPredicate(filterOf(base), undefined, names);
+        const narrow = buildPredicate(filterOf([...base, extra]), undefined, names);
+        for (const g of games) if (narrow(g)) expect(wide(g)).toBe(true);
+      },
+    ), { numRuns: 300 });
+  });
+
+  it('matches the year range exactly', () => {
+    fc.assert(fc.property(gameArb, fc.integer({ min: 1990, max: 2030 }), fc.integer({ min: 1990, max: 2030 }), (g, from, to) => {
+      const p = buildPredicate(filterOf([{ yearFrom: String(from), yearTo: String(to) }]));
+      expect(p(g)).toBe(g.year >= from && g.year <= to);
+    }));
+  });
+
+  it('finds a game under either colour while colours are ignored', () => {
+    fc.assert(fc.property(gameArb, fields.white, fields.black, (g, w, b) => {
+      const p = buildPredicate(filterOf([w, b]));
+      expect(p(g)).toBe(p({ ...g, white: g.black, black: g.white }));
+    }));
+  });
+
+  it('normalises typed moves idempotently', () => {
+    fc.assert(fc.property(fc.stringOf(fc.constantFrom('1.', '2...', ' ', 'e4', 'Nf3+', 'O-O', '0-0-0', '!?', '#', 'c5')), s => {
+      expect(normMoves(normMoves(s))).toBe(normMoves(s));
+    }));
   });
 });

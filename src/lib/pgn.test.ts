@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+import { Chess } from 'chess.js';
 import { cleanComment, moveNag, movetextOf, parseGame, parseHeaders, quickMainline, serializeGame, splitPgn } from './pgn';
-import { mainline } from './tree';
+import { addMove, mainline, newGame, type Game, type Node } from './tree';
 import { ANNOTATED, SCHOLARS_MATE } from '../test/fixtures';
 
 describe('splitPgn', () => {
@@ -193,5 +195,89 @@ describe('helpers', () => {
   it('cleanComment strips control tags', () => {
     expect(cleanComment('nice [%clk 0:01:00]  move')).toBe('nice move');
     expect(cleanComment(undefined)).toBe('');
+  });
+});
+
+// ---------- Properties ----------
+// Random games (moves, variations, comments of both authors, NAGs, arrows, clocks, scores) written out and read
+// back. The tree is built from a list of choices, so fast-check shrinks a failure to a short game.
+
+/** Comment text: everything PGN makes awkward, but no literal `[%…]` command (that is read as one, by design). */
+const commentArb = fc.stringOf(fc.constantFrom('a', 'Z', 'ä', ' ', '\n', '\t', '}', '{', '(', ')', ';', '%', '[', ']', '"', '\\', '$1', '1-0', '*', '1.', 'e4', '!', '?'), { maxLength: 12 })
+  .filter(s => !s.includes('[%'));
+const shapeArb = fc.record({
+  orig: fc.constantFrom('a1', 'e4', 'h8', 'd5'),
+  dest: fc.option(fc.constantFrom('b2', 'e5', 'g7'), { nil: undefined }),
+  brush: fc.constantFrom('green', 'red', 'blue', 'yellow'),
+});
+const nodeArb = fc.record({
+  pick: fc.nat(), branch: fc.nat(9), comment: fc.option(commentArb, { nil: undefined }), botComment: fc.option(commentArb, { nil: undefined }),
+  pre: fc.option(commentArb, { nil: undefined }), vBot: fc.boolean(), nags: fc.array(fc.integer({ min: 1, max: 255 }), { maxLength: 2 }),
+  shapes: fc.array(shapeArb, { maxLength: 2 }), clk: fc.option(fc.nat(36000 * 10), { nil: undefined }), emt: fc.option(fc.nat(6000), { nil: undefined }),
+  ev: fc.option(fc.integer({ min: -9999, max: 9999 }), { nil: undefined }), mate: fc.option(fc.integer({ min: -20, max: 20 }).filter(n => n !== 0), { nil: undefined }),
+});
+const gameArb = fc.record({ root: fc.option(commentArb, { nil: undefined }), rootBot: fc.option(commentArb, { nil: undefined }), nodes: fc.array(nodeArb, { maxLength: 40 }) })
+  .map(({ root: rc, rootBot, nodes }) => {
+    const g = newGame();
+    if (rc) g.root.comment = rc;
+    if (rootBot) g.root.botComment = rootBot;
+    // a work list of positions to extend: the main line first, side lines (branch == 0) are queued behind it
+    const open = [g.root];
+    for (const d of nodes) {
+      const at = open.shift();
+      if (!at) break;
+      const legal = new Chess(at.fen).moves();
+      if (!legal.length) continue;
+      const n = addMove(at, legal[d.pick % legal.length])!;
+      if (n.parent!.children.length > 1 && n === n.parent!.children[0]) continue; // move already there
+      const side = n.parent!.children[0] !== n;
+      if (d.comment) n.comment = d.comment;
+      if (d.botComment) n.botComment = d.botComment;
+      if (side && d.pre) n.pre = d.pre;
+      if (side && d.vBot) n.vBot = true;
+      if (d.nags.length) n.nags = d.nags;
+      if (d.shapes.length) n.shapes = d.shapes;
+      if (d.clk != null) n.clk = d.clk / 10;
+      if (d.emt != null) n.emt = d.emt;
+      if (d.mate != null) n.evMate = d.mate; else if (d.ev != null) n.ev = d.ev / 100;
+      open.unshift(n);
+      if (d.branch === 0) open.push(at); // come back later for a variation
+    }
+    return g;
+  });
+
+/** Everything a game holds, comparable: comments with their whitespace collapsed as the parser does, shapes as
+ * a set (squares are written before arrows). */
+function digest(g: Game) {
+  const text = (s?: string) => (s ?? '').replace(/\s+/g, ' ').trim().replace(/}/g, ')') || undefined;
+  const walk = (n: Node): unknown => ({
+    uci: n.uci, comment: text(n.comment), bot: text(n.botComment), pre: text(n.pre), vBot: !!n.vBot, nags: n.nags ?? [],
+    shapes: (n.shapes ?? []).map(s => `${s.brush} ${s.orig}${s.dest ?? ''}`).sort(), clk: n.clk, emt: n.emt, ev: n.ev, mate: n.evMate, children: n.children.map(walk),
+  });
+  return walk(g.root);
+}
+
+describe('properties', () => {
+  it('reading a written game gives back the same game', () => {
+    fc.assert(fc.property(gameArb, g => {
+      expect(digest(parseGame(serializeGame(g)))).toEqual(digest(g));
+    }), { numRuns: 300 });
+  });
+
+  it('writing is a fixpoint after one round', () => {
+    fc.assert(fc.property(gameArb, g => {
+      const once = serializeGame(parseGame(serializeGame(g)));
+      expect(serializeGame(parseGame(once))).toBe(once);
+    }), { numRuns: 200 });
+  });
+
+  it('keeps header values with quotes and backslashes', () => {
+    const value = fc.stringOf(fc.constantFrom('a', 'ß', ' ', '"', '\\', ']', '[', '}', '1'), { minLength: 1, maxLength: 10 })
+      .filter(s => s.trim() === s);
+    fc.assert(fc.property(fc.dictionary(fc.constantFrom('White', 'Black', 'Event', 'Opening', 'X_Note'), value), headers => {
+      const g = newGame();
+      Object.assign(g.headers, headers);
+      expect(parseHeaders(serializeGame(g))).toMatchObject(headers);
+    }));
   });
 });
