@@ -827,6 +827,7 @@ export function AnalysisView() {
             {NAG_GROUPS.map((g, i) => {
               const items = g.items.map(([nag, label]) => (
                 <button key={nag} title={label} className={'nag' + (menu.node.nags?.includes(nag) ? ' on' : '')}
+                  style={nagColor(nag) ? { color: nagColor(nag) } : undefined}
                   onClick={e => { e.stopPropagation(); toggleNag(menu.node, nag, g.items.map(x => x[0])); }}>{NAG_SYMBOL[nag]}</button>
               ));
               // The move symbols are what the right-click is for, so they stay open; the other groups
@@ -834,7 +835,7 @@ export function AnalysisView() {
               return i === 0 ? (
                 <React.Fragment key={g.title}>
                   <small className="nag-head">{g.title}</small>
-                  <div className="nag-row">{items}</div>
+                  <div className="nag-row" style={{ '--cols': 4 } as React.CSSProperties}>{items}</div>
                 </React.Fragment>
               ) : (
                 <NagFold key={g.title} title={g.title} set={g.items.some(([nag]) => menu.node.nags?.includes(nag))}>{items}</NagFold>
@@ -873,7 +874,7 @@ function NagFold({ title, set, children }: { title: string; set: boolean; childr
   return (
     <details className="nag-fold" open={open || undefined}>
       <summary onClick={e => e.stopPropagation()}>{title}</summary>
-      <div className="nag-row">{children}</div>
+      <div className="nag-row" style={{ '--cols': 3 } as React.CSSProperties}>{children}</div>
     </details>
   );
 }
@@ -893,7 +894,7 @@ function MenuPop({ x, y, children }: { x: number; y: number; children: React.Rea
       top: Math.max(pad, Math.min(y, window.innerHeight - r.height - pad)),
     });
   }, [x, y]);
-  return <div ref={el} className="menu-pop fixed" style={{ left: pos.left, top: pos.top }}>{children}</div>;
+  return <div ref={el} className="menu-pop fixed ctx-menu" style={{ left: pos.left, top: pos.top }}>{children}</div>;
 }
 
 function HeaderDialog({ onClose }: { onClose: () => void }) {
