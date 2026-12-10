@@ -33,6 +33,41 @@ export function detectOnline(site: string, event: string, source: string): boole
  */
 export const eventKey = (event: string) => event.normalize('NFKC').replace(/\s+/g, ' ').trim().toLowerCase();
 
+const GAP_DAYS = 240; // a pause this long always starts a new edition
+const YEAR_GAP_DAYS = 100; // … a shorter one only if the calendar year changed in between
+// "SMM 2011/12", "Open 2024", "VM 23/24": the name already tells the editions apart
+const NAMED_EDITION = /(?:^|\D)(?:19|20)\d\d(?!\d)|(?:^|\D)\d\d\/\d\d(?!\d)/;
+// an unknown month or day counts as the first; an unknown year makes the game undated (NaN)
+const dayTime = (date: string) => date.startsWith('?') ? NaN : Date.parse(date.replace(/\?\?/g, '01').replace(/\./g, '-'));
+
+/**
+ * Splits the games of one event name into editions. A name that carries a year or season ("SMM 2011/12")
+ * is one edition however its games are spread. Otherwise ("Vereinsmeisterschaft") editions are told apart
+ * by time: a long pause between consecutive games starts a new one (see GAP_DAYS / YEAR_GAP_DAYS), which
+ * keeps a season running across New Year together but separates a yearly event played February to
+ * September. Games without a date join the most recent edition.
+ */
+export function editions<T>(name: string, items: T[], date: (item: T) => string): T[][] {
+  if (!items.length) return [];
+  if (NAMED_EDITION.test(name)) return [items];
+  const time = (t: T) => dayTime(date(t));
+  const dated = items.filter(t => !isNaN(time(t))).sort((a, b) => time(a) - time(b));
+  const undated = items.filter(t => isNaN(time(t)));
+  const out: T[][] = [];
+  let prev = NaN;
+  for (const t of dated) {
+    const gap = (time(t) - prev) / 86400000;
+    const newYear = !isNaN(prev) && new Date(prev).getFullYear() !== new Date(time(t)).getFullYear();
+    if (!out.length || gap > GAP_DAYS || (newYear && gap > YEAR_GAP_DAYS)) out.push([]);
+    out[out.length - 1].push(t);
+    prev = time(t);
+  }
+  if (undated.length) {
+    if (out.length) out[out.length - 1].push(...undated); else out.push(undated);
+  }
+  return out;
+}
+
 const TITLE = /^(?:gm|im|fm|cm|wgm|wim|wfm|wcm|nm)\.?\s+/;
 /**
  * Player name reduced to what the spelling cannot change: NFKC, single spaces, no space around the comma
