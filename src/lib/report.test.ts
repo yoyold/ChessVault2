@@ -93,3 +93,16 @@ describe('analyzeGame', () => {
     expect(isError('good')).toBe(false);
   });
 });
+
+describe('nagColor', () => {
+  it('colours the owner\'s move symbols like the report classes they stand for', async () => {
+    const { CLASS_INFO, INTERESTING_COLOR, nagColor } = await import('./report');
+    expect(nagColor(1)).toBe(CLASS_INFO.great.color);
+    expect(nagColor(3)).toBe(CLASS_INFO.brilliant.color);
+    expect(nagColor(2)).toBe(CLASS_INFO.mistake.color);
+    expect(nagColor(4)).toBe(CLASS_INFO.blunder.color);
+    expect(nagColor(6)).toBe(CLASS_INFO.inaccuracy.color);
+    expect(nagColor(5)).toBe(INTERESTING_COLOR);
+    expect(nagColor(14)).toBeUndefined();
+  });
+});

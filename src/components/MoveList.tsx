@@ -1,7 +1,7 @@
 import { ReactNode, useEffect, useRef } from 'react';
 import { Node, moveNumber } from '../lib/tree';
-import { NAG_SYMBOL, cleanComment } from '../lib/pgn';
-import { CLASS_INFO, isError, isHighlight, MoveClass } from '../lib/report';
+import { NAG_SYMBOL, cleanComment, moveNag } from '../lib/pgn';
+import { CLASS_INFO, isError, isHighlight, MoveClass, nagColor } from '../lib/report';
 import { authorBadge } from '../lib/annotator';
 
 interface Props {
@@ -43,18 +43,22 @@ export function MoveList({ root, cur, classes, onSelect, onContext }: Props) {
     const all = n.nags ?? [];
     const nags = all.filter(g => g <= 6).map(g => NAG_SYMBOL[g] ?? '').join('');
     const extra = all.filter(g => g > 6).map(g => NAG_SYMBOL[g] ?? '').filter(Boolean).join(' ');
+    // The owner's own symbol wins over the report, as on the board badge – the colour follows the symbol shown.
+    const own = moveNag(all);
+    const color = own ? nagColor(own) : marked ? CLASS_INFO[cls!].color : undefined;
     return (
       <span
         key={n.id}
         className={'mv' + (n === cur ? ' cur' : '') + (bot ? ' bot' : '')}
-        style={marked && !bot ? { color: CLASS_INFO[cls!].color } : undefined}
+        style={color && !bot ? { color } : undefined}
         title={cls ? CLASS_INFO[cls].label : bot ? 'Engine- / Bot-Variante' : undefined}
         onClick={() => onSelect(n)}
         onContextMenu={e => { e.preventDefault(); onContext(n, e.clientX, e.clientY); }}
       >
         {numbered && <span className="mv-no">{moveNumber(n, force)}</span>}
-        {n.san}{nags}
-        {marked && !nags ? <sup>{CLASS_INFO[cls!].symbol}</sup> : null}
+        {n.san}
+        {nags ? <span className="mv-mark" style={color ? { color } : undefined}>{nags}</span>
+          : marked ? <sup className="mv-mark">{CLASS_INFO[cls!].symbol}</sup> : null}
         {extra ? <span className="mv-nag">{extra}</span> : null}
       </span>
     );

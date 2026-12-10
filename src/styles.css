@@ -245,6 +245,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .mv { display: inline-block; padding: 0 calc(4 * var(--u)); border-radius: calc(3 * var(--u)); cursor: pointer; font-weight: 600; white-space: nowrap; }
 .mv:hover { background: var(--hover); } .mv.cur { background: var(--accent); color: var(--accent-ink) !important; }
 .mv-no { color: var(--muted); font-weight: 400; margin-right: calc(3 * var(--u)); font-family: var(--mono); font-size: .82em; } .mv.cur .mv-no { color: inherit; opacity: .7; }
+.mv.cur .mv-mark { color: inherit !important; }
 .mv sup { font-size: calc(11.5 * var(--u)); margin-left: calc(2 * var(--u)); font-family: var(--mono); font-weight: 700; }
 .mv-comment { color: var(--text2); font-style: italic; margin: 0 calc(4 * var(--u)); }
 .mv-var { color: var(--muted); font-size: calc(14 * var(--u)); } .mv-var .mv { font-weight: 400; }
