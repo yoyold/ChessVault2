@@ -51,7 +51,7 @@ Existing users have data under these names; changing them would orphan it:
 
 - `src/lib/` – logic (PGN, game tree, engine, report, training, sync, store); `src/components/` – views.
 - All sizes in `src/styles.css` go through `calc(N * var(--u))` so the display-size setting scales the whole UI.
-- Before pushing: `npm test` and `npm run build` (runs the type check). CI and the Pages deployment run both;
+- Before pushing: `npm run test:coverage` and `npm run build` (runs the type check). CI and the Pages deployment run both;
   a failing test stops the deployment.
 
 ## Tests
@@ -66,4 +66,9 @@ Existing users have data under these names; changing them would orphan it:
   stubbed `fetch` – the rate limit both of them share is pinned in `masters.test.ts` alone; `report.test.ts` scripts the engine instead of loading Stockfish.
 - `src/App.test.tsx` boots the app on a seeded database and renders every view; it fails on any `console.error`.
 - New logic in `src/lib/` gets a test; a new view gets an entry in the view list of `App.test.tsx`.
-- `npm run test:coverage` for the coverage report.
+- Property tests with `fast-check` sit in the same files under `describe('properties')`: the PGN round trip
+  (`pgn.test.ts`), time controls and clocks, the review schedule, the filter (setting one more field only narrows)
+  and the position keys (`posindex.test.ts`). Logic with an inverse (write/read) or an invariant gets one; build
+  generated data from a list of choices (see `gameArb`) so a failure shrinks to a small case.
+- `npm run test:coverage` runs the tests with the coverage floors of `vitest.config.ts` (global and `src/lib/**`);
+  CI and the deployment run it instead of `npm test`. Raise the floors when a change lifts the numbers.

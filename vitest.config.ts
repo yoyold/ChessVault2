@@ -15,6 +15,12 @@ export default defineConfig({
       include: ['src/**/*.{ts,tsx}'],
       exclude: ['src/test/**', 'src/**/*.test.{ts,tsx}', 'src/main.tsx'],
       reporter: ['text-summary', 'text'],
+      // Floors just under the current figures (all files count towards the global ones): coverage may grow
+      // but not shrink. Raise them when a change lifts the numbers. CI runs `npm run test:coverage`.
+      thresholds: {
+        statements: 56, branches: 44, functions: 44, lines: 61,
+        'src/lib/**': { statements: 80, branches: 72, functions: 84, lines: 84 },
+      },
     },
   },
 });
