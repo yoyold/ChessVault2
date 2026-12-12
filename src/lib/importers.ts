@@ -81,7 +81,46 @@ export async function fetchChessCom(user: string, months: number, onStatus: (s: 
     const j = await r.json();
     for (const g of j.games || []) if (g.pgn && (!g.rules || g.rules === 'chess')) out.push(g.pgn);
   }
-  return out.join('\n\n');
+  if (!out.length) return '';
+  onStatus('Lade Titel von Chess.com …');
+  const titles = await chessComTitles();
+  return out.map(pgn => addTitles(pgn, titles)).join('\n\n');
+}
+
+/** The titles Chess.com keeps a player list of (`/pub/titled/{title}`); WNM and the other W titles included. */
+export const CHESSCOM_TITLES = ['GM', 'WGM', 'IM', 'WIM', 'FM', 'WFM', 'NM', 'WNM', 'CM', 'WCM'];
+
+/**
+ * Who holds which title on Chess.com, by lower-case username. Chess.com writes no title into its PGN,
+ * so the import looks the players up in these lists – they hold today's title, not the one at the time
+ * of the game. A list that fails to load is left out: the games still import, just without that title.
+ */
+export async function chessComTitles(): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  const lists = await Promise.all(CHESSCOM_TITLES.map(async t => {
+    try {
+      const r = await fetch(`https://api.chess.com/pub/titled/${t}`);
+      return r.ok ? { t, players: ((await r.json()).players ?? []) as string[] } : null;
+    } catch { return null; }
+  }));
+  for (const l of lists) if (l) for (const p of l.players) map.set(p.toLowerCase(), l.t);
+  return map;
+}
+
+/** Adds `WhiteTitle` / `BlackTitle` to a PGN from the lookup; a title the PGN already names is kept. */
+export function addTitles(pgn: string, titles: Map<string, string>): string {
+  const header = (k: string) => pgn.match(new RegExp(`^\\[${k} "([^"]*)"\\]`, 'm'))?.[1];
+  const add: string[] = [];
+  for (const side of ['White', 'Black']) {
+    const name = header(side), title = name && titles.get(name.toLowerCase());
+    if (title && header(side + 'Title') === undefined) add.push(`[${side}Title "${title}"]`);
+  }
+  if (!add.length) return pgn;
+  // after the last header line, so the tag section stays one block
+  const m = [...pgn.matchAll(/^\[[^\n]*\]\s*$/gm)].pop();
+  if (!m) return pgn;
+  const at = m.index! + m[0].replace(/\s+$/, '').length;
+  return pgn.slice(0, at) + '\n' + add.join('\n') + pgn.slice(at);
 }
 
 const hasAnnotations = (n: Node): boolean =>
