@@ -3,7 +3,7 @@ import { db, deleteGames, GameMeta, patchGames } from '../lib/db';
 import { emptyFilter, loadGames, myNames, mySide, openGame, openNewGame, Pool, setFilter, startBackground, toast, useStore } from '../lib/store';
 import { PoolSwitch } from './PoolSwitch';
 import { buildPredicate, countActive, download, nGames, resultLabel } from '../lib/filter';
-import { Field, Icon, Modal, useMedia } from './ui';
+import { Field, Icon, Modal, TitleBadge, useMedia } from './ui';
 import { useBackClose } from '../lib/route';
 import { findPosition, indexState } from '../lib/posindex';
 import { ImportDialog } from './ImportDialog';
@@ -236,9 +236,9 @@ Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dies
               <div key={g.id} className={'trow' + (sel.has(g.id!) ? ' selected' : '')} style={{ top: (first + i) * ROW, height: ROW }} onClick={() => openGame(g.id!)}>
                 <div onClick={e => e.stopPropagation()}><input type="checkbox" checked={sel.has(g.id!)} onChange={() => toggle(g.id!)} /></div>
                 <div className={'star' + (g.fav ? ' on' : '')} onClick={e => { e.stopPropagation(); fav(g); }}>{g.fav ? '★' : '☆'}</div>
-                <div className="ellip strong">{g.white}</div>
+                <div className="ellip strong"><TitleBadge t={g.whiteTitle} />{g.white}</div>
                 <div className="num muted">{g.whiteElo || ''}</div>
-                <div className="ellip strong">{g.black}</div>
+                <div className="ellip strong"><TitleBadge t={g.blackTitle} />{g.black}</div>
                 <div className="num muted">{g.blackElo || ''}</div>
                 <div><span className={resClass(g, names)} title={resTitle(g, names)}>{resultLabel(g.result)}</span></div>
                 <div className="num">{Math.ceil(g.plies / 2)}</div>
@@ -370,6 +370,7 @@ function PhoneList(p: PhoneProps) {
     const opp = side === 'w' ? 'b' : side === 'b' ? 'w' : null;
     const nm = (c: 'w' | 'b') => (c === 'w' ? g.white : g.black) || '?';
     const elo = (c: 'w' | 'b') => (c === 'w' ? g.whiteElo : g.blackElo);
+    const badge = (c: 'w' | 'b') => <TitleBadge t={c === 'w' ? g.whiteTitle : g.blackTitle} />;
     const acc = g.accW != null ? (side ? (side === 'w' ? g.accW : g.accB)?.toFixed(0) + ' %' : `${g.accW.toFixed(0)} / ${g.accB?.toFixed(0)}`) : '';
     const meta = [fmtDate(g.date), g.event && g.event !== '?' ? g.event : '', g.plies ? `${Math.ceil(g.plies / 2)} Z.` : '', acc].filter(Boolean);
     return (
@@ -379,9 +380,9 @@ function PhoneList(p: PhoneProps) {
           <div className="gcard-l1">
             {opp ? (
               <><span className={'dot ' + opp} title={opp === 'w' ? 'Gegner hat Weiß' : 'Gegner hat Schwarz'} />
-                <strong className="ellip">{nm(opp)}</strong>{elo(opp) ? <span className="muted num">{elo(opp)}</span> : null}</>
+                <strong className="ellip">{badge(opp)}{nm(opp)}</strong>{elo(opp) ? <span className="muted num">{elo(opp)}</span> : null}</>
             ) : (
-              <strong className="ellip">{nm('w')} – {nm('b')}</strong>
+              <strong className="ellip">{badge('w')}{nm('w')} – {badge('b')}{nm('b')}</strong>
             )}
             <span className="grow" />
             <span className={resClass(g, p.names)} title={resTitle(g, p.names)}>{resultLabel(g.result)}</span>

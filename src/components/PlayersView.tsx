@@ -11,7 +11,7 @@ import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, toast, u
 import { lineText, useRepertoires } from './RepertoireView';
 import { RepPick } from './RepPick';
 import { PoolSwitch } from './PoolSwitch';
-import { RatingChart, WdlBar } from './ui';
+import { RatingChart, TitleBadge, WdlBar } from './ui';
 
 /** How many rows the index shows at once; a bigger database is narrowed down by the search instead. */
 const INDEX_LIMIT = 300;
@@ -72,7 +72,7 @@ function PlayerIndex() {
           <tbody>
             {hits.slice(0, INDEX_LIMIT).map(r => (
               <tr key={r.key} onClick={() => setPlayer(r.name)} title="Dossier öffnen">
-                <td className="ellip">{r.name}</td>
+                <td className="ellip"><TitleBadge t={r.title} />{r.name}</td>
                 <td className="num">{r.games.toLocaleString('de')}</td>
                 <td><WdlBar w={r.t.w} d={r.t.d} b={r.t.l} /></td>
                 <td className="num hide-phone">{r.t.n ? scoreOf(r.t) + ' %' : '–'}</td>
@@ -106,7 +106,7 @@ function PlayerDossier({ name }: { name: string }) {
   const head = (
     <div className="toolbar">
       <button className="btn small" onClick={() => setPlayer(null)}>‹ Alle Gegner</button>
-      <h1 className="ellip">{d.name}</h1>
+      <h1 className="ellip"><TitleBadge t={d.title} />{d.name}</h1>
       <span className="grow" />
       <PoolSwitch />
       {d.games.length > 0 && (
@@ -420,7 +420,7 @@ function GameRow({ g, subject, mine, name }: { g: GameMeta; subject: string; min
   return (
     <div className="exp-game" onClick={() => openGame(g.id!)} title="Partie am Analysebrett öffnen">
       <span className="ellip">
-        {white ? <b>{g.white}</b> : g.white}{elo(g.whiteElo)} – {white ? g.black : <b>{g.black}</b>}{elo(g.blackElo)}
+        {<TitleBadge t={g.whiteTitle} />}{white ? <b>{g.white}</b> : g.white}{elo(g.whiteElo)} – {<TitleBadge t={g.blackTitle} />}{white ? g.black : <b>{g.black}</b>}{elo(g.blackElo)}
         <span className="muted"> · <span className="eco">{g.eco}</span>{g.opening}</span>
       </span>
       <span className="muted">

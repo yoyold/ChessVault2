@@ -3,7 +3,7 @@ import { mySide, openGame, openNewGame, setView, startBackground, stopBackground
 import { resultLabel } from '../lib/filter';
 import { buildQueue } from '../lib/training';
 import { useCards } from './TrainingView';
-import { WdlBar } from './ui';
+import { TitleBadge, WdlBar } from './ui';
 import { PoolSwitch } from './PoolSwitch';
 
 const dateKey = (d: string) => d.replace(/\?/g, '0');
@@ -106,7 +106,7 @@ export function HomeView() {
         <div className="exp-games">
           {d.recent.map(g => (
             <div key={g.id} className="exp-game" onClick={() => openGame(g.id!)}>
-              <span className="ellip"><b>{g.white}</b> – <b>{g.black}</b> <span className="muted">{g.eco} {g.opening}</span></span>
+              <span className="ellip"><b><TitleBadge t={g.whiteTitle} />{g.white}</b> – <b><TitleBadge t={g.blackTitle} />{g.black}</b> <span className="muted">{g.eco} {g.opening}</span></span>
               <span className="muted">{(o => <span className={o ? `res mine ${o}` : 'res'}>{resultLabel(g.result)}</span>)(g.result === '*' || !mySide(g) ? null : g.result === '1/2-1/2' ? 'draw' : (g.result === '1-0') === (mySide(g) === 'w') ? 'win' : 'loss')} · {g.date.replace(/\.\?\?/g, '').replace('????', '?')}</span>
             </div>
           ))}

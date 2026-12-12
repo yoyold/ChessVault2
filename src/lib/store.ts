@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from 'react';
 import { db, GameMeta, onLocalChange, updateGame, addGames, kvGet, kvSet, patchGames } from './db';
 import { Game, Node, newGame, mainline, stripSan } from './tree';
-import { parseGame, serializeGame } from './pgn';
+import { parseGame, parseHeaders, serializeGame } from './pgn';
 import { isOnline, metaFromPgn, normalizeDate } from './meta';
 import { openingOfMoves } from './openings';
+import { normTitle } from './titles';
 import { analyzeGame, errorCounts, Report } from './report';
 import { engine, type Job } from './engine';
 import { getSyncConfig, syncNow } from './sync';
@@ -189,7 +190,8 @@ export async function loadGames() {
   syncIndex(state.allGames); // background; views re-render through onIndexChange
   state.loaded = true;
   bump();
-  reclassifyOpenings(state.allGames); // background; the lists refresh when it is through
+  reclassifyOpenings(state.allGames) // background; the lists refresh when it is through
+    .then(() => readTitles(state.allGames));
 }
 
 /**
@@ -223,6 +225,33 @@ async function reclassifyOpenings(games: GameMeta[]) {
     bump();
   }
   await kvSet('openingsRev', OPENINGS_REV);
+}
+
+/**
+ * Games stored before player titles were read carry none in their record, though their PGN may have
+ * `WhiteTitle` / `BlackTitle` headers. Reads them out once; only games that do have a title are
+ * written, so the others are not all marked for upload.
+ */
+export async function readTitles(games: GameMeta[]) {
+  if (await kvGet('titlesRead', false)) return;
+  const todo = games.filter(g => g.whiteTitle === undefined && g.blackTitle === undefined);
+  const patch = new Map<number, { whiteTitle: string; blackTitle: string }>();
+  for (let i = 0; i < todo.length; i += 500) {
+    const rows = await db.pgns.bulkGet(todo.slice(i, i + 500).map(g => g.id!));
+    for (const r of rows) {
+      if (!r) continue;
+      const h = parseHeaders(r.pgn);
+      const whiteTitle = normTitle(h.WhiteTitle), blackTitle = normTitle(h.BlackTitle);
+      if (whiteTitle || blackTitle) patch.set(r.id, { whiteTitle, blackTitle });
+    }
+    await new Promise(r => setTimeout(r)); // keep the page responsive
+  }
+  if (patch.size) {
+    await patchGames([...patch.keys()], g => patch.get(g.id!)!);
+    for (const g of games) Object.assign(g, patch.get(g.id!));
+    bump();
+  }
+  await kvSet('titlesRead', true);
 }
 
 const poolOf = (games: GameMeta[], pool: Pool) => games.filter(g => isOnline(g) === (pool === 'online'));

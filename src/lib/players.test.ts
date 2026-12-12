@@ -36,6 +36,19 @@ describe('playerIndex', () => {
   });
 });
 
+describe('titles', () => {
+  const titled = [
+    meta({ id: 1, white: 'Muster, Max', black: 'X', date: '2019.01.01', whiteTitle: 'FM' }),
+    meta({ id: 2, white: 'Y', black: 'Muster, Max', date: '2021.01.01', blackTitle: 'IM' }),
+    meta({ id: 3, white: 'Muster, Max', black: 'Z', date: '2023.01.01' }), // no header: keeps the title
+  ];
+  it('shows the title of the most recent game that names one', () => {
+    expect(playerIndex(titled).find(r => r.key === nameKey('Muster, Max'))!.title).toBe('IM');
+    expect(dossier(titled, 'Muster, Max').title).toBe('IM');
+    expect(playerIndex(titled).find(r => r.key === 'x')!.title).toBe('');
+  });
+});
+
 describe('dossier', () => {
   it('describes one player', () => {
     const d = dossier(games, 'Muster, Max', me);

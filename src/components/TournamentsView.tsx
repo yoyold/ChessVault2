@@ -4,6 +4,7 @@ import { mySide, openGame, setPlayer, setView, useStore } from '../lib/store';
 import { editions, eventKey } from '../lib/meta';
 import { resultLabel } from '../lib/filter';
 import { PoolSwitch } from './PoolSwitch';
+import { TitleBadge } from './ui';
 
 interface Row { g: GameMeta; white: boolean; opp: string; oppElo: number; myElo: number; pts: number | null }
 interface Tournament {
@@ -160,7 +161,7 @@ export function TournamentsView() {
                         <div key={r.g.id} className="tour-game" onClick={() => openGame(r.g.id!)} title="Partie am Analysebrett öffnen">
                           <span className="num muted">{r.g.round || '–'}</span>
                           <span className={'dot ' + (r.white ? 'w' : 'b')} title={r.white ? 'Weiß' : 'Schwarz'} />
-                          <span className="ellip"><b className="link" title="Dossier öffnen" onClick={e => { e.stopPropagation(); setPlayer(r.opp); }}>{r.opp}</b></span>
+                          <span className="ellip"><b className="link" title="Dossier öffnen" onClick={e => { e.stopPropagation(); setPlayer(r.opp); }}><TitleBadge t={r.white ? r.g.blackTitle : r.g.whiteTitle} />{r.opp}</b></span>
                           <span className="num muted">{r.oppElo || ''}</span>
                           <span><span className={r.pts === null ? 'res' : `res mine ${r.pts === 1 ? 'win' : r.pts === 0 ? 'loss' : 'draw'}`}>{r.pts === null ? '*' : r.pts === 0.5 ? '½' : r.pts}</span></span>
                           <span className="ellip muted"><span className="eco">{r.g.eco}</span> {r.g.opening}</span>

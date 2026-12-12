@@ -119,6 +119,8 @@ input[type='range'].slider::-moz-range-thumb { width: calc(14 * var(--u)); heigh
 .res { font-family: var(--mono); font-size: calc(13 * var(--u)); }
 .res.rd { color: var(--muted); }
 .eco { font-family: var(--mono); font-size: calc(12.5 * var(--u)); color: var(--muted); margin-right: calc(2 * var(--u)); }
+.title-badge { display: inline-block; margin-right: calc(4 * var(--u)); padding: 0 calc(3 * var(--u)); border-radius: calc(3 * var(--u)); font-size: .78em; font-weight: 700; line-height: 1.35; letter-spacing: .02em; color: #c4861a; background: rgba(214, 150, 40, .14); vertical-align: baseline; flex: none; }
+.title-badge.bot { color: #b0559c; background: rgba(176, 85, 156, .14); }
 .tag { margin-left: calc(6 * var(--u)); font-size: calc(12 * var(--u)); padding: 0 calc(5 * var(--u)); border-radius: calc(3 * var(--u)); border: 1px solid var(--line-strong); color: var(--text2); }
 .statusbar { display: flex; gap: calc(8 * var(--u)); align-items: center; flex-wrap: wrap; font-size: calc(14 * var(--u)); }
 

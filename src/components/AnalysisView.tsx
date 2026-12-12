@@ -10,7 +10,8 @@ import { MasterExplorer } from './MasterExplorer';
 import { Tablebase } from './Tablebase';
 import { BoardEditor } from './BoardEditor';
 import { OpeningReport } from './OpeningReport';
-import { DateInput, Field, Modal, useMedia, useWheelNav } from './ui';
+import { DateInput, Field, Modal, TitleBadge, useMedia, useWheelNav } from './ui';
+import { normTitle, TITLES } from '../lib/titles';
 import { useBackClose } from '../lib/route';
 import { bump, saveSession, setSettings, startReport, state, stopReport, toast, useStore, openNewGame, openPgn } from '../lib/store';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
@@ -452,7 +453,7 @@ export function AnalysisView() {
   const playerBar = (side: 'White' | 'Black') => (
     <div className="player-bar">
       <span className={'dot ' + (side === 'White' ? 'w' : 'b')} />
-      <strong className="ellip">{name(side)}</strong><span className="muted">{elo(side)}</span>
+      <strong className="ellip"><TitleBadge t={h[side + 'Title']} />{name(side)}</strong><span className="muted">{elo(side)}</span>
       {report && <span className="acc-chip" title="Genauigkeit">{(side === 'White' ? report.accW : report.accB).toFixed(1)} %</span>}
       {clockAt(side) != null && <span className="clock-chip" title="Restzeit">{fmtClock(clockAt(side)!)}</span>}
     </div>
@@ -644,7 +645,7 @@ export function AnalysisView() {
       {!focus && <div className="side-col">
         {!phone && <div className="card game-head">
           <div className="gh-main">
-            <div className="gh-title ellip">{s.rep ? repHead : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
+            <div className="gh-title ellip">{s.rep ? repHead : <><TitleBadge t={h.WhiteTitle} />{name('White')} – <TitleBadge t={h.BlackTitle} />{name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
             <div className="muted ellip">
               {s.rep ? (s.dirty ? 'wird gespeichert …' : 'Züge am Brett eingeben – wird automatisch gespeichert')
                 : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, eco, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
@@ -808,7 +809,7 @@ export function AnalysisView() {
             <div className="sheet-grip" />
             <div className="ana-sheet-head">
               <div className="gh-main">
-                <div className="gh-title ellip">{s.rep ? repHead : <>{name('White')} – {name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
+                <div className="gh-title ellip">{s.rep ? repHead : <><TitleBadge t={h.WhiteTitle} />{name('White')} – <TitleBadge t={h.BlackTitle} />{name('Black')} <span className="muted">{resultLabel(h.Result || '*')}</span></>}</div>
                 <div className="muted ellip">
                   {s.rep ? (s.dirty ? 'wird gespeichert …' : 'wird automatisch gespeichert')
                     : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, eco, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
@@ -903,11 +904,23 @@ function HeaderDialog({ onClose }: { onClose: () => void }) {
   const inp = (k: string) => (
     <input value={h[k] && h[k] !== '?' ? h[k] : ''} onChange={e => setH({ ...h, [k]: e.target.value })} />
   );
+  // The common titles to pick from; a code the file carries that is not among them stays selectable.
+  const titleSel = (k: 'WhiteTitle' | 'BlackTitle') => {
+    const cur = normTitle(h[k]);
+    return (
+      <select value={cur} onChange={e => setH({ ...h, [k]: e.target.value })}>
+        <option value="">– kein Titel –</option>
+        {cur && !TITLES.some(t => t.code === cur) && <option value={cur}>{cur}</option>}
+        {TITLES.map(t => <option key={t.code} value={t.code}>{t.code} · {t.label}</option>)}
+      </select>
+    );
+  };
   return (
     <Modal title="Partiedaten" onClose={onClose}>
       <div className="form-grid">
-        <Field label="Weiß">{inp('White')}</Field><Field label="Elo Weiß">{inp('WhiteElo')}</Field>
-        <Field label="Schwarz">{inp('Black')}</Field><Field label="Elo Schwarz">{inp('BlackElo')}</Field>
+        <Field label="Weiß">{inp('White')}</Field><Field label="Schwarz">{inp('Black')}</Field>
+        <Field label="Titel Weiß">{titleSel('WhiteTitle')}</Field><Field label="Titel Schwarz">{titleSel('BlackTitle')}</Field>
+        <Field label="Elo Weiß">{inp('WhiteElo')}</Field><Field label="Elo Schwarz">{inp('BlackElo')}</Field>
         <Field label="Turnier / Event">{inp('Event')}</Field><Field label="Ort">{inp('Site')}</Field>
         <Field label="Datum"><DateInput value={h.Date || ''} onChange={v => setH({ ...h, Date: v })} /></Field><Field label="Runde">{inp('Round')}</Field>
         <Field label="Kommentator (Annotator)">{inp('Annotator')}</Field>
@@ -920,6 +933,8 @@ function HeaderDialog({ onClose }: { onClose: () => void }) {
       <div className="modal-foot">
         <button className="btn" onClick={onClose}>Abbrechen</button>
         <button className="btn primary" onClick={() => {
+          // no title is no header at all – PGN has no "unknown title"
+          for (const k of ['WhiteTitle', 'BlackTitle']) if (!normTitle(h[k])) delete h[k];
           for (const k of Object.keys(h)) if (!h[k]) h[k] = '?';
           h.Date = normalizeDate(h.Date);
           s.game.headers = h; s.dirty = true; bump(); onClose();
