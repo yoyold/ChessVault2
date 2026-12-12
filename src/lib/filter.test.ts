@@ -26,6 +26,19 @@ describe('buildPredicate', () => {
     expect(run({ white: 'dony', black: 'x', ignoreColors: false })).toEqual([]);
   });
 
+  it('filters by player title, either side, bots apart', () => {
+    const titled = [
+      meta({ id: 1, whiteTitle: 'GM' }), meta({ id: 2, blackTitle: 'im' }),
+      meta({ id: 3, whiteTitle: 'BOT' }), meta({ id: 4 }), meta({ id: 5, whiteTitle: '', blackTitle: '' }),
+    ];
+    const pick = (title: string) => titled.filter(buildPredicate({ ...emptyFilter(), title })).map(g => g.id);
+    expect(pick('')).toEqual([1, 2, 3, 4, 5]);
+    expect(pick('any')).toEqual([1, 2]);
+    expect(pick('IM')).toEqual([2]);
+    expect(pick('BOT')).toEqual([3]);
+    expect(countActive({ ...emptyFilter(), title: 'GM' })).toBe(1);
+  });
+
   it('filters results, years, ratings, ECO and moves', () => {
     expect(run({ res: { w: true, d: false, b: false } })).toEqual([1]);
     expect(run({ yearFrom: '2015' })).toEqual([2]);
@@ -85,6 +98,7 @@ describe('properties', () => {
     eco: fc.constantFrom('', 'A00', 'B12', 'C45', 'E99'), opening: fc.constantFrom('', 'Caro-Kann', 'Sizilianisch', 'Königsgambit'),
     moves: fc.constantFrom('', 'e4', 'e4 c6', 'e4 c6 d4', 'd4 d5'), plies: fc.nat(120), tc: fc.constantFrom('', 'Blitz', 'Klassisch'),
     tags: fc.subarray(['Verein', 'Turnier']), fav: fc.boolean(), accW: fc.option(fc.constant(90), { nil: undefined }),
+    whiteTitle: fc.constantFrom(undefined, '', 'GM', 'BOT'), blackTitle: fc.constantFrom(undefined, 'IM'),
   }).map(p => meta(p));
 
   // One constraint per filter field, each with a value that matters for the games above.
@@ -106,6 +120,7 @@ describe('properties', () => {
     movesMax: fc.constantFrom('10', '30').map(movesMax => ({ movesMax })),
     tc: fc.constantFrom('Blitz', 'Klassisch').map(tc => ({ tc })),
     tag: fc.constant({ tag: 'Verein' }),
+    title: fc.constantFrom('any', 'GM', 'BOT').map(title => ({ title })),
     favOnly: fc.constant({ favOnly: true }),
     analyzedOnly: fc.constant({ analyzedOnly: true }),
   };
