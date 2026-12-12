@@ -12,6 +12,7 @@ export const TITLES: { code: string; label: string }[] = [
   { code: 'WFM', label: 'FIDE-Meisterin' },
   { code: 'WCM', label: 'Woman Candidate Master' },
   { code: 'NM', label: 'Nationaler Meister' },
+  { code: 'WNM', label: 'Nationale Meisterin' },
   { code: 'LM', label: 'Lichess Master' },
   { code: 'BOT', label: 'Bot' },
 ];
