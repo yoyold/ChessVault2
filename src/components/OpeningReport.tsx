@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Modal, WdlBar } from './ui';
+import { Modal, TitleBadge, WdlBar } from './ui';
 import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, useStore } from '../lib/store';
 import { findOpening } from '../lib/openings';
 import { indexState, posKey } from '../lib/posindex';
@@ -211,7 +211,7 @@ export function OpeningReport({ fen, fens, standard, onClose, onLine }: {
                 <div className="exp-games">
                   {rep.models.map(({ g, ply: at }) => (
                     <div key={g.id} className="exp-game" onClick={() => open(g.id!, at)} title="Partie ab dieser Stellung ansehen">
-                      <span className="ellip">{g.white} {g.whiteElo ? `(${g.whiteElo})` : ''} – {g.black} {g.blackElo ? `(${g.blackElo})` : ''}</span>
+                      <span className="ellip"><TitleBadge t={g.whiteTitle} />{g.white} {g.whiteElo ? `(${g.whiteElo})` : ''} – <TitleBadge t={g.blackTitle} />{g.black} {g.blackElo ? `(${g.blackElo})` : ''}</span>
                       <span className="muted">{resultLabel(g.result)} · {g.year || '?'}</span>
                     </div>
                   ))}
@@ -225,7 +225,7 @@ export function OpeningReport({ fen, fens, standard, onClose, onLine }: {
                 <div className="exp-games">
                   {rep.own.games.slice(0, 8).map(({ g, ply: at }) => (
                     <div key={g.id} className="exp-game" onClick={() => open(g.id!, at)} title="Partie ab dieser Stellung ansehen">
-                      <span className="ellip">{g.white} – {g.black}</span>
+                      <span className="ellip"><TitleBadge t={g.whiteTitle} />{g.white} – <TitleBadge t={g.blackTitle} />{g.black}</span>
                       <span className="muted">{resultLabel(g.result)} · {g.year || '?'}</span>
                     </div>
                   ))}

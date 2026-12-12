@@ -59,6 +59,12 @@ describe('keys', () => {
 });
 
 describe('metaFromPgn', () => {
+  it('reads the player titles', () => {
+    const m = metaFromPgn('[White "A"]\n[Black "B"]\n[WhiteTitle "gm"]\n[BlackTitle "-"]\n[Result "*"]\n\n1. e4 *', 'x');
+    expect(m).toMatchObject({ whiteTitle: 'GM', blackTitle: '' });
+    expect(metaFromPgn(SCHOLARS_MATE, 'x')).toMatchObject({ whiteTitle: '', blackTitle: '' });
+  });
+
   it('extracts the searchable metadata', () => {
     const m = metaFromPgn(SCHOLARS_MATE, 'PGN');
     expect(m).toMatchObject({

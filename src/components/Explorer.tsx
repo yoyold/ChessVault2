@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { useStore, openGame, setFilter, setView, emptyFilter } from '../lib/store';
 import { findOpening } from '../lib/openings';
 import { findPosition, indexState } from '../lib/posindex';
-import { WdlBar } from './ui';
+import { TitleBadge, WdlBar } from './ui';
 import { nGames, resultLabel } from '../lib/filter';
 
 /**
@@ -66,7 +66,7 @@ export function Explorer({ fen, fens, standard, onPlay, onReport }: {
       <div className="exp-games">
         {data.top.map(({ g, ply }) => (
           <div key={g.id} className="exp-game" onClick={() => openGame(g.id!, ply)}>
-            <span className="ellip">{g.white} {g.whiteElo ? `(${g.whiteElo})` : ''} – {g.black} {g.blackElo ? `(${g.blackElo})` : ''}</span>
+            <span className="ellip"><TitleBadge t={g.whiteTitle} />{g.white} {g.whiteElo ? `(${g.whiteElo})` : ''} – <TitleBadge t={g.blackTitle} />{g.black} {g.blackElo ? `(${g.blackElo})` : ''}</span>
             <span className="muted">{resultLabel(g.result)} · {g.year || '?'}</span>
           </div>
         ))}

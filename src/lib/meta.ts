@@ -1,6 +1,7 @@
 import { GameMeta, shardOf } from './db';
 import { parseHeaders, movetextOf, quickMainline } from './pgn';
 import { openingOfMoves } from './openings';
+import { normTitle } from './titles';
 
 function hashStr(s: string): string {
   let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
@@ -150,6 +151,8 @@ export function metaFromPgn(pgn: string, source: string): GameMeta {
     white, black,
     whiteElo: parseInt(h.WhiteElo, 10) || 0,
     blackElo: parseInt(h.BlackElo, 10) || 0,
+    whiteTitle: normTitle(h.WhiteTitle),
+    blackTitle: normTitle(h.BlackTitle),
     result, date, year,
     event: h.Event && h.Event.trim() !== '?' ? h.Event.trim() : '',
     site: h.Site && h.Site !== '?' ? h.Site : '',

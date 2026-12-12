@@ -1,6 +1,7 @@
 import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
 import { normalizeDate } from '../lib/meta';
 import { useBackClose } from '../lib/route';
+import { normTitle, titleLabel } from '../lib/titles';
 
 const ICONS: Record<string, string> = {
   db: 'M4 5c0-1.1 2.7-2 6-2s6 .9 6 2v10c0 1.1-2.7 2-6 2s-6-.9-6-2V5zM4 5c0 1.1 2.7 2 6 2s6-.9 6-2M4 10c0 1.1 2.7 2 6 2s6-.9 6-2',
@@ -43,6 +44,13 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
       </div>
     </div>
   );
+}
+
+/** A player's title (GM, IM, …) as a small badge in front of the name; nothing when there is none. */
+export function TitleBadge({ t }: { t: string | undefined }) {
+  const code = normTitle(t);
+  if (!code) return null;
+  return <span className={'title-badge' + (code === 'BOT' ? ' bot' : '')} title={titleLabel(code)}>{code}</span>;
 }
 
 export function Field({ label, children }: { label: string; children: ReactNode }) {

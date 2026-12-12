@@ -27,11 +27,26 @@ const newestFirst = (a: GameMeta, b: GameMeta) => dateKey(b.date).localeCompare(
 /** The opening without its variation ("Sizilianisch: Najdorf" → "Sizilianisch"), as the statistics group it. */
 const openingFamily = (g: GameMeta) => (g.opening || g.eco || 'Unbekannt').split(':')[0].trim();
 
+/**
+ * The title the player carried in their most recent game that names one ('' when none does). Titles
+ * are earned, not lost, so a later game without the header does not take it away.
+ */
+function latestTitle(games: GameMeta[], key: string): string {
+  let title = '', at = '';
+  for (const g of games) {
+    const white = nameKey(g.white) === key;
+    const t = white ? g.whiteTitle : nameKey(g.black) === key ? g.blackTitle : '';
+    if (t && dateKey(g.date) >= at) { title = t; at = dateKey(g.date); }
+  }
+  return title;
+}
+
 const bump = <K>(m: Map<K, Tally>, k: K, p: number) => { let t = m.get(k); if (!t) m.set(k, (t = tally())); addPoints(t, p); };
 
 export interface PlayerRow {
   key: string; // nameKey – the identity a dossier is looked up by
   name: string; // the most frequent spelling
+  title: string; // see latestTitle
   games: number; // including unfinished ones
   t: Tally;
   elo: number; // highest rating found, 0 when none is known
@@ -47,6 +62,7 @@ export function playerIndex(games: GameMeta[], ownKeys: string[] = []): PlayerRo
   const own = new Set(ownKeys);
   const rows = new Map<string, PlayerRow>();
   const spellings = new Map<string, Map<string, number>>();
+  const titleAt = new Map<string, string>(); // date of the game the row's title comes from
   for (const g of games) {
     for (const white of [true, false]) {
       const name = (white ? g.white : g.black).trim();
@@ -54,7 +70,7 @@ export function playerIndex(games: GameMeta[], ownKeys: string[] = []): PlayerRo
       if (!key || key === '?') continue;
       let r = rows.get(key);
       if (!r) {
-        rows.set(key, (r = { key, name, games: 0, t: tally(), elo: 0, from: 0, to: 0, last: '', own: own.has(key), vs: tally() }));
+        rows.set(key, (r = { key, name, title: '', games: 0, t: tally(), elo: 0, from: 0, to: 0, last: '', own: own.has(key), vs: tally() }));
         spellings.set(key, new Map());
       }
       const seen = spellings.get(key)!;
@@ -69,6 +85,8 @@ export function playerIndex(games: GameMeta[], ownKeys: string[] = []): PlayerRo
       if (g.year) { if (!r.from || g.year < r.from) r.from = g.year; if (g.year > r.to) r.to = g.year; }
       const d = dateKey(g.date);
       if (d > r.last) r.last = d;
+      const title = white ? g.whiteTitle : g.blackTitle;
+      if (title && d >= (titleAt.get(key) ?? '')) { r.title = title; titleAt.set(key, d); }
     }
   }
   for (const r of rows.values()) r.name = topSpelling(spellings.get(r.key)!);
@@ -105,6 +123,7 @@ export interface VsRecord {
 export interface Dossier {
   key: string;
   name: string; // the most frequent spelling, or what was asked for when there are no games
+  title: string; // see latestTitle
   spellings: string[]; // every spelling found, most frequent first
   games: GameMeta[]; // all of the player's games, newest first (unfinished ones included)
   total: Tally;
@@ -135,7 +154,7 @@ export function dossier(games: GameMeta[], name: string, ownKeys: string[] = [])
   const key = nameKey(name.trim());
   const own = new Set(ownKeys);
   const d: Dossier = {
-    key, name: name.trim(), spellings: [], games: [], total: tally(), white: tally(), black: tally(), open: 0,
+    key, name: name.trim(), title: '', spellings: [], games: [], total: tally(), white: tally(), black: tally(), open: 0,
     from: 0, to: 0, eloMax: 0, eloLast: 0, curve: [], acc: null, accN: 0, errPerGame: null,
     opW: [], opB: [], events: [], byYear: [], own: own.has(key), vs: null,
   };
@@ -209,6 +228,7 @@ export function dossier(games: GameMeta[], name: string, ownKeys: string[] = [])
     }
   }
   if (!d.games.length) return d;
+  d.title = latestTitle(d.games, key);
   d.spellings = [...seen.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'de')).map(([s]) => s);
   d.name = d.spellings[0];
   d.games.sort(newestFirst);

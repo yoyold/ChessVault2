@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, deleteGames, shardOf, updateGame } from './db';
 import { importPgnText } from './importers';
 import { exportBackup, importBackup } from './sync';
-import { loadGames, mySide, setPool, setSettings, state } from './store';
+import { loadGames, mySide, readTitles, setPool, setSettings, state } from './store';
 import { findPosition, posKey, syncIndex } from './posindex';
 import { addLines, createRep, ensureRep, loadRep, loadReps, removeLine, renameRep, repIndex, repName, repsOf, targetRep, deleteRep, gaps, ownStats, suggestionGroups } from './repertoire';
 import { deleteNote, noteFor, parseTags, saveNote } from './notes';
@@ -22,6 +22,25 @@ beforeEach(async () => {
   await resetDb();
   setSettings({ me: 'Dony, Lukas' });
   await loadGames();
+});
+
+describe('readTitles', () => {
+  it('reads the titles of games stored before they were kept in the record, once', async () => {
+    await importPgnText(game('Carlsen', 'Muster', '1. e4 e5', '1-0', '[WhiteTitle "GM"]') + '\n' + game('A', 'B', '1. d4 d5'), 'PGN');
+    // records as an older version stored them, and the flag not yet set
+    await db.games.toCollection().modify(g => { delete g.whiteTitle; delete g.blackTitle; });
+    await db.kv.delete('titlesRead');
+    const games = await db.games.toArray();
+    await readTitles(games);
+    const byWhite = Object.fromEntries((await db.games.toArray()).map(g => [g.white, g]));
+    expect(byWhite.Carlsen).toMatchObject({ whiteTitle: 'GM', blackTitle: '' });
+    expect(byWhite.A.whiteTitle).toBeUndefined(); // nothing to write, so it is not marked for upload
+    expect(games.find(g => g.white === 'Carlsen')!.whiteTitle).toBe('GM');
+    // the second run reads nothing
+    await db.games.toCollection().modify(g => { delete g.whiteTitle; });
+    await readTitles(games);
+    expect((await db.games.toArray()).find(g => g.white === 'Carlsen')!.whiteTitle).toBeUndefined();
+  });
 });
 
 describe('importPgnText', () => {

@@ -7,6 +7,8 @@ export interface GameMeta {
   black: string;
   whiteElo: number;
   blackElo: number;
+  whiteTitle?: string; // GM, IM, … ('' for none); undefined on records stored before titles were read
+  blackTitle?: string;
   result: string;
   date: string;
   year: number;
