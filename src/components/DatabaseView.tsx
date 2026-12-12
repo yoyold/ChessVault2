@@ -7,6 +7,7 @@ import { Field, Icon, Modal, TitleBadge, useMedia } from './ui';
 import { useBackClose } from '../lib/route';
 import { findPosition, indexState } from '../lib/posindex';
 import { ImportDialog } from './ImportDialog';
+import { TITLES } from '../lib/titles';
 
 /** Result coloured from the owner's point of view: win green, loss red, draw grey; other people's games neutral. */
 function outcome(g: GameMeta, names: string[]): 'win' | 'loss' | 'draw' | null {
@@ -171,6 +172,12 @@ Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dies
       <Field label="Bedenkzeit">
         <select value={filter.tc} onChange={e => setFilter({ tc: e.target.value })}>
           <option value="">alle</option>{['Bullet', 'Blitz', 'Rapid', 'Klassisch', 'Fernschach'].map(t => <option key={t}>{t}</option>)}
+        </select>
+      </Field>
+      <Field label="Titelträger">
+        <select value={filter.title} title="Partien, in denen eine Seite diesen Titel trägt" onChange={e => setFilter({ title: e.target.value })}>
+          <option value="">alle</option><option value="any">mit Titel (beliebig)</option>
+          {TITLES.map(t => <option key={t.code} value={t.code}>{t.code} · {t.label}</option>)}
         </select>
       </Field>
       <Field label="Schlagwort">

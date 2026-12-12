@@ -1,5 +1,6 @@
 import type { GameMeta } from './db';
 import type { Filter } from './store';
+import { normTitle } from './titles';
 
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 
@@ -61,6 +62,11 @@ export function buildPredicate(f: Filter, positionHits?: Set<number>, names: str
   if (!isNaN(mmax)) tests.push(g => Math.ceil(g.plies / 2) <= mmax);
   if (f.tc) tests.push(g => g.tc === f.tc);
   if (f.tag) tests.push(g => g.tags.includes(f.tag));
+  if (f.title) {
+    // a bot carries a title on the servers, but is no titled player
+    const has = (t: string | undefined) => { const c = normTitle(t); return f.title === 'any' ? !!c && c !== 'BOT' : c === f.title; };
+    tests.push(g => has(g.whiteTitle) || has(g.blackTitle));
+  }
   if (f.favOnly) tests.push(g => g.fav);
   if (f.analyzedOnly) tests.push(g => g.accW != null);
   return g => tests.every(t => t(g));
@@ -68,7 +74,7 @@ export function buildPredicate(f: Filter, positionHits?: Set<number>, names: str
 
 export function countActive(f: Filter): number {
   let n = 0;
-  for (const k of ['white', 'black', 'yearFrom', 'yearTo', 'eloMin', 'eloMax', 'ecoFrom', 'ecoTo', 'opening', 'moves', 'movesMin', 'movesMax', 'tc', 'tag', 'fen'] as const) if (f[k].trim()) n++;
+  for (const k of ['white', 'black', 'yearFrom', 'yearTo', 'eloMin', 'eloMax', 'ecoFrom', 'ecoTo', 'opening', 'moves', 'movesMin', 'movesMax', 'tc', 'tag', 'title', 'fen'] as const) if (f[k].trim()) n++;
   if (!(f.res.w && f.res.d && f.res.b)) n++;
   if (!(f.own.w && f.own.d && f.own.l)) n++;
   if (f.favOnly) n++;

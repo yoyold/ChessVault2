@@ -37,6 +37,7 @@ export interface Filter {
   yearFrom: string; yearTo: string; eloMin: string; eloMax: string;
   ecoFrom: string; ecoTo: string; opening: string; moves: string;
   movesMin: string; movesMax: string; tc: string; tag: string;
+  title: string; // '' all games, 'any' a titled player (bots aside) on either side, else that title (GM, IM, …, BOT)
   fen: string; // games that reach this position
   favOnly: boolean; analyzedOnly: boolean;
 }
@@ -44,7 +45,7 @@ export interface Filter {
 export const emptyFilter = (): Filter => ({
   q: '', white: '', black: '', ignoreColors: true, res: { w: true, d: true, b: true }, own: { w: true, d: true, l: true },
   yearFrom: '', yearTo: '', eloMin: '', eloMax: '', ecoFrom: '', ecoTo: '', opening: '', moves: '',
-  movesMin: '', movesMax: '', tc: '', tag: '', fen: '', favOnly: false, analyzedOnly: false,
+  movesMin: '', movesMax: '', tc: '', tag: '', title: '', fen: '', favOnly: false, analyzedOnly: false,
 });
 
 export interface Session {
