@@ -26,8 +26,9 @@ export const fenHash = (fen: string) => keyHash(posKey(fen));
 interface Entry { sig: string; keys: Float64Array } // keys[i] = position after i moves
 const index = new Map<number, Entry>();
 let loaded = false;
-let running = false;
+let active: Promise<void> | null = null; // the run in progress
 let pending: GameMeta[] | null = null; // a newer game list arrived while a run was in progress
+let follow: Promise<void> | null = null; // the run that will take `pending` once the active one is done
 
 export const indexState = { done: 0, total: 0, building: false, version: 0 };
 let notify: () => void = () => {};
@@ -55,46 +56,59 @@ async function keysFromPgn(id: number): Promise<Float64Array> {
   return Float64Array.from([game.root.fen, ...mainline(game.root).map(n => n.fen)].map(fenHash));
 }
 
-/** Brings the index in line with the given games: indexes new or changed ones, forgets deleted ones. */
-export async function syncIndex(games: GameMeta[]) {
-  if (running) { pending = games; return; }
-  running = true;
-  const before = indexState.version;
-  try {
-    if (!loaded) {
-      for (const r of await db.posidx.toArray()) index.set(r.id, { sig: r.sig, keys: r.keys });
-      loaded = true;
-      indexState.version++;
-    }
-    const ids = new Set(games.map(g => g.id!));
-    const gone = [...index.keys()].filter(id => !ids.has(id));
-    if (gone.length) { gone.forEach(id => index.delete(id)); await db.posidx.bulkDelete(gone); indexState.version++; }
-    const todo = games.filter(g => index.get(g.id!)?.sig !== sigOf(g));
-    if (todo.length) {
-      indexState.building = true; indexState.done = 0; indexState.total = todo.length; notify();
-      let batch: { id: number; sig: string; keys: Float64Array }[] = [];
-      let slice = performance.now();
-      for (const g of todo) {
-        // games from a set-up position store no move list in their metadata – replay those from the PGN
-        const keys = g.moves ? keysFromMoves(g.moves) : g.plies ? await keysFromPgn(g.id!) : keysFromMoves('');
-        const e = { sig: sigOf(g), keys };
-        index.set(g.id!, e);
-        batch.push({ id: g.id!, ...e });
-        indexState.done++;
-        if (performance.now() - slice > 14) { // keep the page responsive
-          if (batch.length >= 200) { await db.posidx.bulkPut(batch); batch = []; }
-          indexState.version++; notify();
-          await new Promise(r => setTimeout(r));
-          slice = performance.now();
-        }
-      }
-      if (batch.length) await db.posidx.bulkPut(batch);
-      indexState.building = false; indexState.version++; notify();
-    } else if (indexState.version !== before) notify(); // loading the stored index counts too
-  } finally {
-    running = false;
-    if (pending) { const next = pending; pending = null; syncIndex(next); }
+/**
+ * Brings the index in line with the given games: indexes new or changed ones, forgets deleted ones.
+ * One run at a time: a call during a run waits for the run after it, which takes the newest list –
+ * calls that arrive meanwhile share that one run. Either way the promise settles once the given games
+ * are in the index.
+ */
+export function syncIndex(games: GameMeta[]): Promise<void> {
+  if (!active) {
+    active = runIndex(games).finally(() => { active = null; });
+    return active;
   }
+  pending = games;
+  follow ??= active.catch(() => {}).then(() => {
+    follow = null;
+    const next = pending!;
+    pending = null;
+    return syncIndex(next);
+  });
+  return follow;
+}
+
+async function runIndex(games: GameMeta[]) {
+  const before = indexState.version;
+  if (!loaded) {
+    for (const r of await db.posidx.toArray()) index.set(r.id, { sig: r.sig, keys: r.keys });
+    loaded = true;
+    indexState.version++;
+  }
+  const ids = new Set(games.map(g => g.id!));
+  const gone = [...index.keys()].filter(id => !ids.has(id));
+  if (gone.length) { gone.forEach(id => index.delete(id)); await db.posidx.bulkDelete(gone); indexState.version++; }
+  const todo = games.filter(g => index.get(g.id!)?.sig !== sigOf(g));
+  if (todo.length) {
+    indexState.building = true; indexState.done = 0; indexState.total = todo.length; notify();
+    let batch: { id: number; sig: string; keys: Float64Array }[] = [];
+    let slice = performance.now();
+    for (const g of todo) {
+      // games from a set-up position store no move list in their metadata – replay those from the PGN
+      const keys = g.moves ? keysFromMoves(g.moves) : g.plies ? await keysFromPgn(g.id!) : keysFromMoves('');
+      const e = { sig: sigOf(g), keys };
+      index.set(g.id!, e);
+      batch.push({ id: g.id!, ...e });
+      indexState.done++;
+      if (performance.now() - slice > 14) { // keep the page responsive
+        if (batch.length >= 200) { await db.posidx.bulkPut(batch); batch = []; }
+        indexState.version++; notify();
+        await new Promise(r => setTimeout(r));
+        slice = performance.now();
+      }
+    }
+    if (batch.length) await db.posidx.bulkPut(batch);
+    indexState.building = false; indexState.version++; notify();
+  } else if (indexState.version !== before) notify(); // loading the stored index counts too
 }
 
 export interface Hit { id: number; ply: number }
