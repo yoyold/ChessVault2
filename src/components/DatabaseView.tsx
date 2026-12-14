@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { db, deleteGames, GameMeta, patchGames } from '../lib/db';
 import { emptyFilter, loadGames, myNames, mySide, openGame, openNewGame, Pool, setFilter, startBackground, toast, useStore } from '../lib/store';
-import { PoolSwitch } from './PoolSwitch';
+import { POOL_LABEL, PoolSwitch } from './PoolSwitch';
 import { buildPredicate, countActive, download, nGames, resultLabel } from '../lib/filter';
 import { Field, Icon, Modal, TitleBadge, useMedia } from './ui';
 import { useBackClose } from '../lib/route';
@@ -18,6 +18,32 @@ function outcome(g: GameMeta, names: string[]): 'win' | 'loss' | 'draw' | null {
 }
 const resClass = (g: GameMeta, names: string[]) => { const o = outcome(g, names); return o ? `res mine ${o}` : 'res' + (g.result === '1/2-1/2' ? ' rd' : ''); };
 const resTitle = (g: GameMeta, names: string[]) => ({ win: 'Sieg', loss: 'Niederlage', draw: 'Remis' } as any)[outcome(g, names) ?? ''] ?? '';
+
+const EMPTY: Record<Pool, string> = {
+  otb: 'Noch keine OTB-Partien – importiere eine PGN-Datei oder lege eine neue Partie an.',
+  online: 'Noch keine Online-Partien – lade sie über „Importieren“ von Lichess oder Chess.com.',
+  engine: 'Noch keine Partien gegen Stockfish – starte eine am Analysebrett mit „♟ Spielen“.',
+};
+
+/**
+ * Shown while the list is narrowed to the engine games played out from one game: which game that is,
+ * a way back to it, and a way out of the filter.
+ */
+function OriginBar() {
+  const { filter, allGames } = useStore();
+  if (!filter.origin) return null;
+  const src = allGames.find(g => g.uid === filter.origin);
+  return (
+    <div className="origin-bar">
+      <span>♟ Gegen Stockfish ausgespielt aus{' '}
+        {src ? <b>{src.white} – {src.black}{src.date && !src.date.startsWith('?') ? ` (${src.date.slice(0, 4)})` : ''}</b> : <i>einer gelöschten Partie</i>}
+      </span>
+      {src && <span className="link" onClick={() => openGame(src.id!)}>Ursprungspartie öffnen</span>}
+      <span className="grow" />
+      <span className="link" onClick={() => setFilter({ origin: '' })}>✕ Filter aufheben</span>
+    </div>
+  );
+}
 
 type SortKey = 'white' | 'whiteElo' | 'black' | 'blackElo' | 'result' | 'plies' | 'eco' | 'date' | 'event' | 'tc' | 'acc' | 'added';
 
@@ -114,10 +140,11 @@ Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dies
     if (t.length > 20 && !confirm(`${t.length} Partien im Hintergrund analysieren? Das dauert etwa 20–60 Sekunden pro Partie; du kannst währenddessen weiterarbeiten.`)) return;
     startBackground(t.map(g => g.id!));
   };
-  const other: Pool = pool === 'otb' ? 'online' : 'otb';
+  // Engine games belong where they are; only OTB and online games move between those two.
+  const other: Pool | null = pool === 'engine' ? null : pool === 'otb' ? 'online' : 'otb';
   const move = async () => {
     const t = targets();
-    if (!t.length || !confirm(`${nGames(t.length)} in die ${other === 'online' ? 'Online' : 'OTB'}-Datenbank verschieben?${scopeNote()}`)) return;
+    if (!other || !t.length || !confirm(`${nGames(t.length)} in die ${POOL_LABEL[other]}-Datenbank verschieben?${scopeNote()}`)) return;
     await patchGames(t.map(g => g.id!), () => ({ online: other === 'online' }));
     setSel(new Set());
     await loadGames();
@@ -222,6 +249,7 @@ Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dies
         <button className="btn primary" onClick={() => setImportOpen(true)}>Importieren</button>
       </div>
 
+      <OriginBar />
       {showFilter && filterPanel}
 
       <div className="table card">
@@ -257,13 +285,13 @@ Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dies
               </div>
             ))}
           </div>
-          {loaded && !rows.length && <div className="muted pad center-text">{games.length ? 'Keine Partien passen zu diesen Filtern.' : pool === 'otb' ? 'Noch keine OTB-Partien – importiere eine PGN-Datei oder lege eine neue Partie an.' : 'Noch keine Online-Partien – lade sie über „Importieren“ von Lichess oder Chess.com.'}</div>}
+          {loaded && !rows.length && <div className="muted pad center-text">{games.length ? 'Keine Partien passen zu diesen Filtern.' : EMPTY[pool]}</div>}
         </div>
       </div>
 
       <div className="statusbar">
         <span>
-          <b>{fmtN(rows.length)}</b> von {fmtN(games.length)} {pool === 'otb' ? 'OTB' : 'Online'}-Partien
+          <b>{fmtN(rows.length)}</b> von {fmtN(games.length)} {POOL_LABEL[pool]}-Partien
           {filtering && rows.length < games.length ? <span className="muted"> (gefiltert)</span> : null}
           {sel.size ? ` · ${fmtN(picked.length)} ausgewählt` : ''}
           {sel.size > picked.length ? <span className="muted"> (+{fmtN(sel.size - picked.length)} außerhalb der Filter)</span> : null}
@@ -273,7 +301,7 @@ Das sind die Treffer der aktiven Filter, nicht alle ${nGames(games.length)} dies
         <button className="btn small" onClick={analyzeBatch}>Reports erstellen</button>
         <button className="btn small" onClick={() => setTagOpen(true)}>Schlagwort</button>
         <button className="btn small" onClick={exportPgn}>PGN-Export</button>
-        <button className="btn small" onClick={move}>Nach {other === 'online' ? 'Online' : 'OTB'} verschieben</button>
+        {other && <button className="btn small" onClick={move}>Nach {POOL_LABEL[other]} verschieben</button>}
         <button className="btn small danger" onClick={remove}>Löschen</button>
       </div>
 
@@ -327,7 +355,7 @@ interface PhoneProps {
   filterPanel: React.ReactNode; showFilter: boolean; setShowFilter: (b: boolean) => void; active: number;
   sheet: null | 'sort' | 'menu' | 'add'; setSheet: (s: null | 'sort' | 'menu' | 'add') => void;
   actions: { analyzeBatch: () => void; tag: () => void; exportPgn: () => void; move: () => void; remove: () => void; importOpen: () => void };
-  other: Pool; total: number; pool: Pool; loaded: boolean; dialogs: React.ReactNode;
+  other: Pool | null; total: number; pool: Pool; loaded: boolean; dialogs: React.ReactNode;
   picked: GameMeta[]; filtering: boolean;
 }
 
@@ -438,13 +466,14 @@ function PhoneList(p: PhoneProps) {
           <button className="icon-btn" aria-label="Weitere Aktionen" onClick={() => setSheet('menu')}>⋯</button>
         </div>
       )}
+      <OriginBar />
       {p.filterPanel}
 
       <div className="dbp-list" ref={p.box} onScroll={e => p.onScroll(e.currentTarget.scrollTop)}>
         <div style={{ height: rows.length * p.ROW, position: 'relative' }}>
           {rows.slice(p.first, p.last).map(card)}
         </div>
-        {p.loaded && !rows.length && <div className="muted pad center-text">{p.total ? 'Keine Partien passen zu diesen Filtern.' : p.pool === 'otb' ? 'Noch keine OTB-Partien – importiere eine PGN-Datei oder lege eine neue Partie an.' : 'Noch keine Online-Partien – lade sie über „Importieren“ von Lichess oder Chess.com.'}</div>}
+        {p.loaded && !rows.length && <div className="muted pad center-text">{p.total ? 'Keine Partien passen zu diesen Filtern.' : EMPTY[p.pool]}</div>}
       </div>
 
       {selecting ? (
@@ -452,7 +481,7 @@ function PhoneList(p: PhoneProps) {
           <button onClick={a.analyzeBatch}>Report</button>
           <button onClick={a.tag}>Schlagwort</button>
           <button onClick={a.exportPgn}>Export</button>
-          <button onClick={a.move}>Nach {p.other === 'online' ? 'Online' : 'OTB'}</button>
+          {p.other && <button onClick={a.move}>Nach {POOL_LABEL[p.other]}</button>}
           <button className="danger" onClick={a.remove}>Löschen</button>
         </div>
       ) : (

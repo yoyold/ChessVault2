@@ -39,6 +39,11 @@ export interface GameMeta {
   note?: PositionNote; // this record is a note on a position, not a game
   rep?: 'w' | 'b'; // this record is the owner's opening repertoire for that colour, not a game
   online?: boolean; // played online; undefined on records stored before the split – see isOnline()
+  // A game played against Stockfish on the analysis board (PGN header `VsEngine`): the engine's strength,
+  // 0 = full strength. These games form a database of their own – see isEngineGame().
+  vsEngine?: number;
+  origin?: string; // uid of the stored game whose position it was played out from (PGN header `Origin`)
+  originPly?: number; // how many moves into that game the position lies (length of `OriginPath`)
 }
 
 export interface PositionNote { key: string; fen: string; text: string; tags: string[] }

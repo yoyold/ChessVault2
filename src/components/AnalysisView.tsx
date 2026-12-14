@@ -12,8 +12,10 @@ import { BoardEditor } from './BoardEditor';
 import { OpeningReport } from './OpeningReport';
 import { DateInput, Field, Modal, TitleBadge, useMedia, useWheelNav } from './ui';
 import { normTitle, TITLES } from '../lib/titles';
-import { useBackClose } from '../lib/route';
-import { bump, saveSession, setSettings, startReport, state, stopReport, toast, useStore, openNewGame, openPgn } from '../lib/store';
+import { overlaysClosed, useBackClose } from '../lib/route';
+import { bump, saveSession, setSettings, startReport, state, stopReport, toast, useStore, openNewGame, openPgn, openGame, openVsGame, playedOutFrom, showPlayedOut } from '../lib/store';
+import { isEngineGame, originOf } from '../lib/meta';
+import { fenHash, keysOf } from '../lib/posindex';
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, PV, winPct } from '../lib/engine';
 import { findOpening } from '../lib/openings';
@@ -71,16 +73,20 @@ function pvSan(fen: string, pv: string[], max = 12): { text: string; first?: str
 const PLAY_ELOS = [1350, 1500, 1700, 1900, 2100, 2300, 2500, 2800, 0];
 const eloLabel = (e: number) => (e ? `${e} Elo` : 'Volle Stärke');
 
-/** A game against Stockfish from the position on the board: the side the user plays and the engine's strength. */
-interface VsEngine { color: 'white' | 'black'; elo: number }
+/**
+ * A game against Stockfish: the side the user plays, the engine's strength, and the game it runs in –
+ * the mode belongs to that game alone and is over as soon as another one is on the board.
+ */
+interface VsEngine { color: 'white' | 'black'; elo: number; root: number }
 
-/** The verdict at the end of a game on the board, or null while it goes on. */
-function gameEnd(c: Chess): string | null {
-  if (c.isCheckmate()) return c.turn() === 'w' ? 'Schwarz gewinnt – Matt.' : 'Weiß gewinnt – Matt.';
-  if (c.isStalemate()) return 'Remis – Patt.';
-  if (c.isInsufficientMaterial()) return 'Remis – zu wenig Material.';
-  if (c.isThreefoldRepetition()) return 'Remis – dreifache Stellungswiederholung.';
-  if (c.isDraw()) return 'Remis – 50-Züge-Regel.';
+/** The verdict at the end of a game on the board, with its result, or null while it goes on. */
+function gameEnd(c: Chess): { text: string; result: string } | null {
+  if (c.isCheckmate()) return c.turn() === 'w' ? { text: 'Schwarz gewinnt – Matt.', result: '0-1' } : { text: 'Weiß gewinnt – Matt.', result: '1-0' };
+  const draw = (text: string) => ({ text, result: '1/2-1/2' });
+  if (c.isStalemate()) return draw('Remis – Patt.');
+  if (c.isInsufficientMaterial()) return draw('Remis – zu wenig Material.');
+  if (c.isThreefoldRepetition()) return draw('Remis – dreifache Stellungswiederholung.');
+  if (c.isDraw()) return draw('Remis – 50-Züge-Regel.');
   return null;
 }
 
@@ -93,7 +99,7 @@ function u(): number {
 }
 
 export function AnalysisView() {
-  const { session: s, settings, reps, reportRun } = useStore();
+  const { session: s, settings, reps, reportRun, allGames } = useStore();
   const [tab, setTab] = useState<Tab>('moves');
   const phone = useMedia('(max-width: 900px)');
   // Focus mode: the board alone – the panel beside it (notation, engine, tabs) and the eval bar are
@@ -154,7 +160,7 @@ export function AnalysisView() {
   const progress = reportRun?.session === s ? reportRun : null;
   const [engineError, setEngineError] = useState(false);
   // A game against Stockfish: while it runs, the engine's evaluation, lines and arrows stay hidden.
-  const [vs, setVs] = useState<VsEngine | null>(null);
+  const [vsGame, setVs] = useState<VsEngine | null>(null);
   const [vsDlg, setVsDlg] = useState(false);
   const [vsThinking, setVsThinking] = useState(false);
   // Counts up whenever the engine is to answer: at the start and after each move made on the board.
@@ -266,6 +272,16 @@ export function AnalysisView() {
 
   const cur = s.cur;
   const root = s.game.root;
+  const vs = vsGame && vsGame.root === root.id ? vsGame : null;
+  // The game against Stockfish is a game of its own in the engine database: it is stored with its first
+  // move and autosaves from then on. One write at a time; moves made meanwhile follow with the autosave.
+  const savingVs = useRef(false);
+  const persistVs = () => {
+    const sess = state.session;
+    if (sess.gameId != null || !sess.game.root.children.length || savingVs.current) return;
+    savingVs.current = true;
+    saveSession(true).finally(() => { savingVs.current = false; if (state.session === sess && sess.dirty) bump(); });
+  };
   const chess = useMemo(() => new Chess(cur.fen), [cur.fen]);
   const turn = chess.turn() === 'w' ? 'white' : 'black';
   const dests = useMemo(() => {
@@ -332,7 +348,7 @@ export function AnalysisView() {
   const onBoardMove = (from: string, to: string) => {
     const piece = chess.get(from as any);
     if (piece?.type === 'p' && (to[1] === '8' || to[1] === '1')) setPromo({ from, to });
-    else { play({ from, to }); if (vs) setVsAsk(n => n + 1); }
+    else { play({ from, to }); if (vs) { persistVs(); setVsAsk(n => n + 1); } }
   };
 
   // The keyboard handler is bound once; the shortcuts that act on React state reach it through this ref.
@@ -415,21 +431,47 @@ export function AnalysisView() {
         if (!n) return;
         if (at.children.length !== before) state.session.dirty = true;
         go(n);
+        persistVs();
       }, Math.max(0, 450 - (Date.now() - t0)));
     }).catch(() => { setEngineError(true); setVsThinking(false); });
     return () => { alive = false; clearTimeout(timer); job.cancel(); setVsThinking(false); };
   }, [vs, vsAsk]);
-  const startVs = (color: 'white' | 'black') => {
+  /**
+   * Starts a game against Stockfish from the position on the board. It is a new game of the engine
+   * database; a stored game it starts from is left as it is and only referred to (`Origin`). Played on
+   * from a game against Stockfish, the new one refers to that game's own origin, one position further.
+   */
+  const startVs = async (color: 'white' | 'black') => {
+    const sess = state.session;
     const elo = state.settings.playElo;
     setVsDlg(false);
     setThreat(false);
     setPlaying(false);
-    state.session.orientation = color;
-    bump();
-    setVs({ color, elo });
+    await overlaysClosed(); // the dialog's history entry first, or going back from it reopens this game
+    const meta = sess.gameId != null && !sess.rep ? state.allGames.find(g => g.id === sess.gameId) : undefined;
+    const path = pathTo(sess.cur).map(n => stripSan(n.san));
+    const own = originOf(sess.game.headers);
+    const origin = meta && isEngineGame(meta) ? (own ? { uid: own.uid, path: [...own.path, ...path] } : undefined)
+      : meta ? { uid: meta.uid, path } : undefined;
+    if (!(await openVsGame({ fen: sess.cur.fen, color, elo, origin }))) return;
+    setVs({ color, elo, root: state.session.game.root.id });
     setVsAsk(n => n + 1); // the engine opens when it is its move
   };
-  useEffect(() => { setVs(null); }, [root.id]);
+  // The end of the game goes into its result.
+  const vsEnd = vs ? gameEnd(chess) : null;
+  useEffect(() => {
+    if (!vs || !vsEnd || cur.children.length || s.game.headers.Result === vsEnd.result) return;
+    s.game.headers.Result = vsEnd.result;
+    s.dirty = true;
+    bump();
+  }, [vs, vsEnd?.result, cur]);
+  const resign = () => {
+    if (!vs || !confirm('Aufgeben? Die Partie wird als Niederlage gespeichert.')) return;
+    s.game.headers.Result = vs.color === 'white' ? '0-1' : '1-0';
+    s.dirty = true;
+    setVs(null);
+    bump();
+  };
 
   // ----- Autoplay -----
   useEffect(() => {
@@ -482,6 +524,32 @@ export function AnalysisView() {
     : null;
 
   const h = s.game.headers;
+  // Links between a game and the games played out from it against Stockfish.
+  const originRef = originOf(h);
+  const originMeta = originRef ? allGames.find(g => g.uid === originRef.uid) : undefined;
+  const curMeta = s.gameId != null && !s.rep ? allGames.find(g => g.id === s.gameId) : undefined;
+  const playedOut = useMemo(() => (curMeta && !isEngineGame(curMeta) ? playedOutFrom(curMeta.uid) : []), [curMeta, allGames]);
+  // those that start from the position on the board: an engine game's first position is where it began
+  const playedHere = playedOut.filter(g => keysOf(g.id!)?.[0] === fenHash(cur.fen));
+  const toOrigin = () => { if (originMeta && originRef) openGame(originMeta.id!, undefined, originRef.path); };
+  const showHere = () => { if (curMeta) { showPlayedOut(curMeta.uid); setFilter({ fen: cur.fen }); } };
+  const originLinks = (originRef || playedOut.length > 0) && (
+    <div className="gh-links">
+      {originRef && (originMeta
+        ? <span className="link" onClick={toOrigin}
+            title={`Ausgespielt aus ${originMeta.white} – ${originMeta.black}${originRef.path.length ? `, nach ${originRef.path.length} Halbzügen` : ''} – Partie und Stellung öffnen`}>
+            ↩ Ursprungspartie{originRef.path.length ? ` (nach ${originRef.path.length} Halbzügen)` : ''}</span>
+        : <span className="muted">Ursprungspartie nicht mehr in der Datenbank</span>)}
+      {playedOut.length > 0 && (
+        <span className="link" onClick={() => showPlayedOut(curMeta!.uid)} title="Alle Partien gegen Stockfish, die aus dieser Partie ausgespielt wurden">
+          ♟ {playedOut.length} gegen Stockfish ausgespielt</span>
+      )}
+      {playedHere.length > 0 && (
+        <span className="link" onClick={showHere} title="Nur die Partien, die von der Stellung auf dem Brett aus gespielt wurden">
+          davon {playedHere.length} ab dieser Stellung</span>
+      )}
+    </div>
+  );
   const name = (side: 'White' | 'Black') => (h[side] && h[side] !== '?' ? h[side] : side === 'White' ? 'Weiß' : 'Schwarz');
   const elo = (side: 'White' | 'Black') => (parseInt(h[side + 'Elo'], 10) ? ` (${h[side + 'Elo']})` : '');
   const top = s.orientation === 'white' ? 'Black' : 'White';
@@ -617,26 +685,29 @@ export function AnalysisView() {
       )}
     </div>
   );
-  const vsEnd = vs ? gameEnd(chess) : null;
   const vsCard = vs && (
     <div className={'card engine vs-card' + (phone ? ' engine-strip' : '')}>
       <div className="engine-head">
         <span className="vs-title">♟ Gegen Stockfish · {eloLabel(vs.elo)}</span>
         <span className="muted engine-depth">
-          {vsEnd ?? (vsThinking ? 'Stockfish überlegt …' : (turn === vs.color ? 'Du bist am Zug' : 'Stockfish ist am Zug'))}
+          {vsEnd?.text ?? (vsThinking ? 'Stockfish überlegt …' : (turn === vs.color ? 'Du bist am Zug' : 'Stockfish ist am Zug'))}
         </span>
         <span className="grow" />
         {!vsEnd && turn !== vs.color && !vsThinking && (
           <button className="btn small" onClick={() => setVsAsk(n => n + 1)} title="Stockfish in dieser Stellung ziehen lassen">Stockfish ziehen lassen</button>
         )}
-        <button className="btn small" onClick={() => setVs(null)} title="Partie beenden – die Züge bleiben in der Notation">Beenden</button>
+        {!vsEnd && root.children.length > 0 && <button className="btn small" onClick={resign}>Aufgeben</button>}
+        <button className="btn small" onClick={() => setVs(null)} title="Spielmodus beenden – die Partie bleibt gespeichert, Bewertung und Engine kommen zurück">Beenden</button>
       </div>
-      {!phone && <div className="vs-note">Du spielst {vs.color === 'white' ? 'Weiß' : 'Schwarz'}. Bewertung und Engine-Varianten sind bis zum Ende ausgeblendet; die Züge landen in der Notation.</div>}
+      {!phone && <div className="vs-note">Du spielst {vs.color === 'white' ? 'Weiß' : 'Schwarz'}. Bewertung und Engine-Varianten sind bis zum Ende ausgeblendet. Die Partie wird in der Engine-Datenbank gespeichert{originRef ? ' und verweist auf die Ursprungspartie' : ''}.</div>}
     </div>
   );
   const menuItems = (
     <>
       <button onClick={() => (vs ? setVs(null) : setVsDlg(true))}>{vs ? 'Partie gegen Stockfish beenden' : 'Gegen Stockfish spielen …'}</button>
+      {originRef && originMeta && <button onClick={toOrigin}>Ursprungspartie öffnen</button>}
+      {playedOut.length > 0 && <button onClick={() => showPlayedOut(curMeta!.uid)}>Gegen Stockfish ausgespielte Partien ({playedOut.length})</button>}
+      {playedHere.length > 0 && <button onClick={showHere}>… davon ab dieser Stellung ({playedHere.length})</button>}
       <button onClick={() => setEditHeaders(true)}>Partiedaten bearbeiten</button>
       {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire{repsOf('w', reps).length > 1 ? ' …' : ''}</button>}
       {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire{repsOf('b', reps).length > 1 ? ' …' : ''}</button>}
@@ -694,7 +765,7 @@ export function AnalysisView() {
               <div className="promo" onClick={() => setPromo(null)}>
                 <div className="promo-box">
                   {(['q', 'r', 'b', 'n'] as const).map(p => (
-                    <button key={p} onClick={e => { e.stopPropagation(); play({ ...promo, promotion: p }); setPromo(null); if (vs) setVsAsk(n => n + 1); }}>
+                    <button key={p} onClick={e => { e.stopPropagation(); play({ ...promo, promotion: p }); setPromo(null); if (vs) { persistVs(); setVsAsk(n => n + 1); } }}>
                       {{ q: turn === 'white' ? '♕' : '♛', r: turn === 'white' ? '♖' : '♜', b: turn === 'white' ? '♗' : '♝', n: turn === 'white' ? '♘' : '♞' }[p]}
                     </button>
                   ))}
@@ -740,6 +811,7 @@ export function AnalysisView() {
               {s.rep ? (s.dirty ? 'wird gespeichert …' : 'Züge am Brett eingeben – wird automatisch gespeichert')
                 : [h.Event !== '?' && h.Event, h.Date && !h.Date.startsWith('?') && h.Date, eco, s.dirty && (s.gameId != null ? 'wird gespeichert …' : 'ungespeichert')].filter(Boolean).join(' · ') || 'Neue Partie'}
             </div>
+            {originLinks}
           </div>
           {canNew && <button className="btn" onClick={() => openNewGame()} title="Neue Partie eingeben – leeres Brett">Neu</button>}
           <button className="btn primary" onClick={() => saveSession()} disabled={!s.dirty && s.gameId != null}>Speichern</button>
@@ -958,7 +1030,9 @@ export function AnalysisView() {
       )}
       {vsDlg && (
         <Modal title="Gegen Stockfish spielen" onClose={() => setVsDlg(false)}>
-          <p className="muted">Gespielt wird ab der Stellung auf dem Brett. Die Züge kommen als Variante in die Notation; zum Zurücknehmen einfach einen Zug zurückgehen und anders ziehen.</p>
+          <p className="muted">Gespielt wird ab der Stellung auf dem Brett, als neue Partie in der Engine-Datenbank. {s.gameId != null && !s.rep
+            ? 'Diese Partie bleibt unverändert; die neue verweist auf sie und ist von hier aus wieder zu finden.'
+            : 'Diese Partie ist nicht gespeichert, die neue verweist deshalb auf keine Ursprungspartie.'} Zum Zurücknehmen einen Zug zurückgehen und anders ziehen.</p>
           <div className="form-grid">
             <Field label="Spielstärke von Stockfish">
               <select value={settings.playElo} onChange={e => setSettings({ playElo: +e.target.value })}>

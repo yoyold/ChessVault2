@@ -4,7 +4,7 @@ import { resultLabel } from '../lib/filter';
 import { buildQueue } from '../lib/training';
 import { useCards } from './TrainingView';
 import { TitleBadge, WdlBar } from './ui';
-import { PoolSwitch } from './PoolSwitch';
+import { POOL_LABEL, PoolSwitch } from './PoolSwitch';
 
 const dateKey = (d: string) => d.replace(/\?/g, '0');
 
@@ -41,7 +41,7 @@ export function HomeView() {
   if (!games.length && allGames.length) return (
     <div className="view home">
       <div className="toolbar"><h1>Übersicht</h1><span className="grow" /><PoolSwitch /></div>
-      <p className="muted pad">Noch keine {pool === 'otb' ? 'OTB' : 'Online'}-Partien in der Datenbank.</p>
+      <p className="muted pad">Noch keine {POOL_LABEL[pool]}-Partien in der Datenbank.</p>
     </div>
   );
   if (!games.length) return (

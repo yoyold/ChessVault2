@@ -23,6 +23,7 @@ const nameList = (s: string) => s.split(';').map(x => norm(x.trim())).filter(Boo
 export function buildPredicate(f: Filter, positionHits?: Set<number>, names: string[] = []): (g: GameMeta) => boolean {
   const tests: ((g: GameMeta) => boolean)[] = [];
   if (f.fen.trim() && positionHits) tests.push(g => positionHits.has(g.id!));
+  if (f.origin) tests.push(g => g.origin === f.origin);
   const words = norm(f.q).split(/\s+/).filter(Boolean);
   if (words.length) tests.push(g => {
     const hay = norm(`${g.white} ${g.black} ${g.event} ${g.site} ${g.opening} ${g.eco} ${g.date} ${g.tags.join(' ')} ${g.source}`);
@@ -74,7 +75,7 @@ export function buildPredicate(f: Filter, positionHits?: Set<number>, names: str
 
 export function countActive(f: Filter): number {
   let n = 0;
-  for (const k of ['white', 'black', 'yearFrom', 'yearTo', 'eloMin', 'eloMax', 'ecoFrom', 'ecoTo', 'opening', 'moves', 'movesMin', 'movesMax', 'tc', 'tag', 'title', 'fen'] as const) if (f[k].trim()) n++;
+  for (const k of ['white', 'black', 'yearFrom', 'yearTo', 'eloMin', 'eloMax', 'ecoFrom', 'ecoTo', 'opening', 'moves', 'movesMin', 'movesMax', 'tc', 'tag', 'title', 'fen', 'origin'] as const) if (f[k].trim()) n++;
   if (!(f.res.w && f.res.d && f.res.b)) n++;
   if (!(f.own.w && f.own.d && f.own.l)) n++;
   if (f.favOnly) n++;

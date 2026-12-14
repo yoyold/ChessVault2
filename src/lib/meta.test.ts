@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { detectOnline, dupKeys, editions, eventKey, isOnline, metaFromPgn, nameKey, normalizeDate, timeClass } from './meta';
+import { detectOnline, dupKeys, editions, eventKey, isEngineGame, isOnline, metaFromPgn, nameKey, normalizeDate, originOf, timeClass } from './meta';
 import { SCHOLARS_MATE } from '../test/fixtures';
 
 describe('normalizeDate', () => {
@@ -84,6 +84,40 @@ describe('metaFromPgn', () => {
 
   it('keeps an unknown result as *', () => {
     expect(metaFromPgn('[Result "2-0"]\n\n1. e4 *', 'x').result).toBe('*');
+  });
+});
+
+describe('games against Stockfish', () => {
+  const vs = (extra: string) => `[Event "Gegen Stockfish"]\n[White "Dony, Lukas"]\n[Black "Stockfish (1500)"]\n[Result "*"]\n[Date "2026.12.14"]\n${extra}\n1. e4 e5 *\n`;
+
+  it('reads the strength and the game it was played out from', () => {
+    const m = metaFromPgn(vs('[VsEngine "1500"]\n[Origin "abc123"]\n[OriginPath "d4 d5 c4"]'), 'Eingabe');
+    expect(m).toMatchObject({ vsEngine: 1500, origin: 'abc123', originPly: 3 });
+    expect(isEngineGame(m)).toBe(true);
+    // full strength is 0, still an engine game
+    expect(isEngineGame(metaFromPgn(vs('[VsEngine "0"]'), 'Eingabe'))).toBe(true);
+  });
+
+  it('leaves every other game without those fields', () => {
+    const m = metaFromPgn(SCHOLARS_MATE, 'PGN');
+    expect('vsEngine' in m || 'origin' in m || 'originPly' in m).toBe(false);
+    expect(isEngineGame(m)).toBe(false);
+  });
+
+  it('tells two games started at different moments apart, and only engine games', () => {
+    const a = metaFromPgn(vs('[VsEngine "1500"]\n[UTCDate "2026.12.14"]\n[UTCTime "10:00:00"]'), 'Eingabe');
+    const b = metaFromPgn(vs('[VsEngine "1500"]\n[UTCDate "2026.12.14"]\n[UTCTime "10:05:00"]'), 'Eingabe');
+    expect(a.hash).not.toBe(b.hash);
+    // an imported game keeps its plain hash, which is what finds a duplicate
+    const c = metaFromPgn(vs('[UTCTime "10:00:00"]'), 'PGN');
+    const d = metaFromPgn(vs('[UTCTime "10:05:00"]'), 'PGN');
+    expect(c.hash).toBe(d.hash);
+  });
+
+  it('reads the origin out of the headers', () => {
+    expect(originOf({ Origin: ' u1 ', OriginPath: 'e4  e5 ' })).toEqual({ uid: 'u1', path: ['e4', 'e5'] });
+    expect(originOf({ Origin: 'u1' })).toEqual({ uid: 'u1', path: [] });
+    expect(originOf({ OriginPath: 'e4' })).toBeNull();
   });
 });
 

@@ -95,6 +95,15 @@ export function dupKeys(g: Pick<GameMeta, 'hash' | 'white' | 'black' | 'date' | 
 
 /** Online or over the board; an explicit choice on the record wins over the heuristic. */
 export const isOnline = (g: Pick<GameMeta, 'online' | 'site' | 'event' | 'source'>) => g.online ?? detectOnline(g.site, g.event, g.source);
+/** A game played against Stockfish on the analysis board – it belongs to the engine database. */
+export const isEngineGame = (g: Pick<GameMeta, 'vsEngine'>) => g.vsEngine != null;
+
+/** The game an engine game was played out from: its uid and the moves (SAN) from its start to the position. */
+export function originOf(headers: Record<string, string>): { uid: string; path: string[] } | null {
+  const uid = headers.Origin?.trim();
+  if (!uid) return null;
+  return { uid, path: (headers.OriginPath ?? '').split(/\s+/).filter(Boolean) };
+}
 
 export function timeClass(tc: string | undefined, event = ''): string {
   if (!tc || tc === '?') {
@@ -145,7 +154,11 @@ export function metaFromPgn(pgn: string, source: string): GameMeta {
   const white = (h.White || '?').trim();
   const black = (h.Black || '?').trim();
   const result = h.Result === '1-0' || h.Result === '0-1' || h.Result === '1/2-1/2' ? h.Result : '*';
-  const hash = hashStr([white, black, date, result, h.Round || '', h.FEN || '', sansAll.join(' ')].join('|'));
+  // A game against Stockfish is stored with its first move, so two of them from one position on one day
+  // could share that hash; the moment it was started tells them apart. Other games keep the plain hash,
+  // which is what finds a duplicate on import.
+  const started = h.VsEngine != null ? [h.UTCDate || '', h.UTCTime || ''] : [];
+  const hash = hashStr([white, black, date, result, h.Round || '', h.FEN || '', sansAll.join(' '), ...started].join('|'));
   const lichessOpening = h.Opening && h.Opening !== '?' ? h.Opening : '';
   return {
     white, black,
@@ -167,6 +180,8 @@ export function metaFromPgn(pgn: string, source: string): GameMeta {
     tc: timeClass(h.TimeControl, h.Event),
     source,
     online: detectOnline([h.Site, h.Link].filter(Boolean).join(' '), h.Event || '', source),
+    ...(h.VsEngine != null && h.VsEngine !== '' ? { vsEngine: parseInt(h.VsEngine, 10) || 0 } : {}),
+    ...(originOf(h) ? { origin: originOf(h)!.uid, originPly: originOf(h)!.path.length } : {}),
     fav: false,
     tags: [],
     hash, uid: hash, shard: shardOf(hash),

@@ -1,17 +1,17 @@
 // Integration tests over the IndexedDB layer: import, duplicates, merge, delete, backup, the store,
 // repertoires, notes and the position index – everything that touches stored data.
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, deleteGames, shardOf, updateGame } from './db';
 import { importPgnText } from './importers';
 import { exportBackup, importBackup } from './sync';
-import { loadGames, mySide, readTitles, setPool, setSettings, state } from './store';
+import { loadGames, mySide, openGame, openVsGame, playedOutFrom, poolOfGame, readTitles, saveSession, setPool, setSettings, showPlayedOut, state } from './store';
 import { findPosition, posKey, syncIndex } from './posindex';
 import { addLines, createRep, ensureRep, loadRep, loadReps, removeLine, renameRep, repIndex, repName, repsOf, targetRep, deleteRep, gaps, ownStats, suggestionGroups } from './repertoire';
 import { deleteNote, noteFor, parseTags, saveNote } from './notes';
 import { openingReport } from './openingreport';
 import { prepare } from './prep';
 import { parseGame } from './pgn';
-import { mainline, START_FEN } from './tree';
+import { addMove, mainline, START_FEN } from './tree';
 import { nameKey } from './meta';
 import { ANNOTATED, resetDb, SCHOLARS_MATE } from '../test/fixtures';
 
@@ -275,5 +275,75 @@ describe('position index and what reads it', () => {
     expect(p.total).toBe(2);
     expect(p.noRep).toBe(false);
     expect(p.gaps.length + p.covered.length).toBeGreaterThan(0);
+  });
+});
+
+describe('games against Stockfish', () => {
+  /** Plays the moves on the board's current position and stores the game, as the play mode does. */
+  const playAndSave = async (sans: string[]) => {
+    let n = state.session.cur;
+    for (const san of sans) n = addMove(n, san)!;
+    state.session.cur = n;
+    state.session.dirty = true;
+    await saveSession(true);
+  };
+
+  it('stores a played-out position as a game of the engine database, linked to the game it came from', async () => {
+    await importPgnText(game('Dony, Lukas', 'Opp', '1. e4 e5 2. Nf3 Nc6 3. Bb5 a6'), 'PGN');
+    await loadGames();
+    const src = state.allGames[0];
+    const pgnBefore = (await db.pgns.get(src.id!))!.pgn;
+    await openGame(src.id!, 4);
+
+    expect(await openVsGame({ fen: state.session.cur.fen, color: 'white', elo: 1500, origin: { uid: src.uid, path: ['e4', 'e5', 'Nf3', 'Nc6'] } })).toBe(true);
+    expect(state.session.gameId).toBeNull();
+    expect(state.session.game.headers).toMatchObject({ White: 'Dony, Lukas', Black: 'Stockfish (1500)', BlackElo: '1500', VsEngine: '1500', Origin: src.uid });
+    await playAndSave(['Bc4', 'Bc5']);
+
+    const vs = state.allGames.find(g => g.id === state.session.gameId)!;
+    expect(vs).toMatchObject({ vsEngine: 1500, origin: src.uid, originPly: 4, plies: 2 });
+    expect(poolOfGame(vs)).toBe('engine');
+    expect(poolOfGame(src)).toBe('otb');
+    // the game it came from is left as it was
+    expect((await db.pgns.get(src.id!))!.pgn).toBe(pgnBefore);
+    // and the engine games stay out of the other two databases
+    setPool('otb');
+    expect(state.games.map(g => g.id)).toEqual([src.id]);
+    setPool('engine');
+    expect(state.games.map(g => g.id)).toEqual([vs.id]);
+    setPool('otb');
+
+    expect(playedOutFrom(src.uid).map(g => g.id)).toEqual([vs.id]);
+    expect(playedOutFrom(src.uid, 4)).toHaveLength(1);
+    expect(playedOutFrom(src.uid, 2)).toHaveLength(0);
+    showPlayedOut(src.uid);
+    expect(state).toMatchObject({ pool: 'engine', view: 'db' });
+    expect(state.filter.origin).toBe(src.uid);
+    setPool('otb');
+
+    // its first position is the one it was played out from, so the position filter finds it too
+    await syncIndex(state.allGames);
+    const at = findPosition(mainline(parseGame(pgnBefore).root)[3].fen);
+    expect(at.map(h => h.id)).toEqual(expect.arrayContaining([src.id, vs.id]));
+  });
+
+  it('keeps two games from one position with the same first move apart', async () => {
+    const fen = 'r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3';
+    let first: number | null = null;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-14T10:00:00Z'));
+      await openVsGame({ fen, color: 'white', elo: 0 });
+      await playAndSave(['Bb5']);
+      first = state.session.gameId;
+      // a later start, as when the same position is played again
+      vi.setSystemTime(new Date('2026-12-14T10:05:00Z'));
+      await openVsGame({ fen, color: 'white', elo: 0 });
+      await playAndSave(['Bb5']);
+    } finally { vi.useRealTimers(); }
+    expect(state.session.gameId).not.toBe(first);
+    expect(state.allGames.filter(g => g.vsEngine === 0)).toHaveLength(2);
+    // a game against Stockfish at full strength, from no stored game, refers to none
+    expect(state.allGames.every(g => g.origin == null)).toBe(true);
   });
 });

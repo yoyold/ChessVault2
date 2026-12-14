@@ -58,6 +58,8 @@ let guard = false; // our entry is on the stack
 let dropping = false; // we are taking it off ourselves; the popstate it causes is not the user's
 let pending = false;
 let wired = false;
+let waiters: (() => void)[] = []; // see overlaysClosed()
+const release = () => { const w = waiters; waiters = []; w.forEach(f => f()); };
 
 function syncGuard() {
   if (pending) return;
@@ -74,11 +76,27 @@ function syncGuard() {
       // should lead to anyway – taking it off there would undo that navigation.
       if (history.state?.overlay) { dropping = true; history.back(); }
     }
+    if (!dropping) release();
+  });
+}
+
+/**
+ * Settles once a closed overlay's spare entry is off the history. Taking it off is a `history.back()`,
+ * which lands only later; an address written before that would be the one it goes back from, and the
+ * view would jump back to where the overlay was opened. So an action that closes a dialog and then
+ * navigates waits for this first – after one task, so that the dialog's own cleanup has run.
+ */
+export async function overlaysClosed(): Promise<void> {
+  await new Promise(r => setTimeout(r));
+  if (!dropping && !pending) return;
+  await new Promise<void>(r => {
+    waiters.push(r);
+    setTimeout(r, 1000); // should the browser never report the step back
   });
 }
 
 function onOverlayPop() {
-  if (dropping) { dropping = false; return; }
+  if (dropping) { dropping = false; release(); return; }
   if (!guard) return; // a real route change – the store's handler deals with it
   guard = false;
   overlays[overlays.length - 1]?.close();

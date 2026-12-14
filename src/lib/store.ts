@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { db, GameMeta, onLocalChange, updateGame, addGames, kvGet, kvSet, patchGames } from './db';
 import { Game, Node, newGame, mainline, stripSan } from './tree';
 import { parseGame, parseHeaders, serializeGame } from './pgn';
-import { isOnline, metaFromPgn, normalizeDate } from './meta';
+import { isEngineGame, isOnline, metaFromPgn, normalizeDate } from './meta';
 import { openingOfMoves } from './openings';
 import { normTitle } from './titles';
 import { analyzeGame, errorCounts, Report } from './report';
@@ -46,13 +46,14 @@ export interface Filter {
   movesMin: string; movesMax: string; tc: string; tag: string;
   title: string; // '' all games, 'any' a titled player (bots aside) on either side, else that title (GM, IM, …, BOT)
   fen: string; // games that reach this position
+  origin: string; // engine games played out from the game with this uid
   favOnly: boolean; analyzedOnly: boolean;
 }
 
 export const emptyFilter = (): Filter => ({
   q: '', white: '', black: '', ignoreColors: true, res: { w: true, d: true, b: true }, own: { w: true, d: true, l: true },
   yearFrom: '', yearTo: '', eloMin: '', eloMax: '', ecoFrom: '', ecoTo: '', opening: '', moves: '',
-  movesMin: '', movesMax: '', tc: '', tag: '', title: '', fen: '', favOnly: false, analyzedOnly: false,
+  movesMin: '', movesMax: '', tc: '', tag: '', title: '', fen: '', origin: '', favOnly: false, analyzedOnly: false,
 });
 
 export interface Session {
@@ -74,12 +75,13 @@ export interface SyncStatus { state: 'off' | 'idle' | 'busy' | 'error'; msg: str
  */
 export interface ReportRun { done: number; total: number; session: Session }
 
-export type Pool = 'otb' | 'online';
+/** The databases the views switch between: over-the-board games, online games, and games played against Stockfish. */
+export type Pool = 'otb' | 'online' | 'engine';
 
 interface State {
   view: View;
   player: string | null; // the player the dossier shows; null = the player index
-  pool: Pool; // which half of the database the views show: over-the-board or online games
+  pool: Pool; // which part of the database the views show: over-the-board, online or engine games
   allGames: GameMeta[]; // games of both pools
   games: GameMeta[]; // games of the active pool
   reps: GameMeta[]; // repertoire records (kept out of the game list)
@@ -263,9 +265,10 @@ export async function readTitles(games: GameMeta[]) {
   await kvSet('titlesRead', true);
 }
 
-const poolOf = (games: GameMeta[], pool: Pool) => games.filter(g => isOnline(g) === (pool === 'online'));
+export const poolOfGame = (g: GameMeta): Pool => (isEngineGame(g) ? 'engine' : isOnline(g) ? 'online' : 'otb');
+const poolOf = (games: GameMeta[], pool: Pool) => games.filter(g => poolOfGame(g) === pool);
 
-/** Switches between the over-the-board and the online database; all views follow. */
+/** Switches between the over-the-board, the online and the engine database; all views follow. */
 export function setPool(pool: Pool) {
   if (state.pool === pool) return;
   state.pool = pool;
@@ -339,6 +342,53 @@ export function closeSession(id: number) {
   bump();
 }
 
+/** Who plays a game against Stockfish, and from where. */
+export interface VsSetup {
+  fen: string;
+  color: 'white' | 'black';
+  elo: number; // 0 = full strength
+  origin?: { uid: string; path: string[] }; // the stored game the position comes from
+}
+
+/**
+ * Opens a new game against Stockfish from a position. It is a game of the engine database, never part of
+ * the game it was played out from; `Origin` and `OriginPath` lead back to that game and position. It is
+ * stored with its first move (see `saveSession`) and autosaves from then on.
+ */
+export async function openVsGame(v: VsSetup): Promise<boolean> {
+  if (!(await leaveOk())) return false;
+  const game = newGame(v.fen);
+  const me = state.settings.me.split(';')[0].trim() || 'Ich';
+  const sf = v.elo ? `Stockfish (${v.elo})` : 'Stockfish';
+  const d = new Date();
+  const p2 = (n: number) => String(n).padStart(2, '0');
+  Object.assign(game.headers, {
+    Event: 'Gegen Stockfish', Site: 'ChessVault2', Date: `${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())}`, Round: '-',
+    White: v.color === 'white' ? me : sf, Black: v.color === 'white' ? sf : me,
+    ...(v.elo ? { [v.color === 'white' ? 'BlackElo' : 'WhiteElo']: String(v.elo) } : {}),
+    UTCDate: `${d.getUTCFullYear()}.${p2(d.getUTCMonth() + 1)}.${p2(d.getUTCDate())}`,
+    UTCTime: `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`,
+    VsEngine: String(v.elo),
+    ...(v.origin ? { Origin: v.origin.uid, OriginPath: v.origin.path.join(' ') } : {}),
+  });
+  state.session = { gameId: null, game, cur: game.root, report: null, dirty: false, orientation: v.color };
+  state.view = 'analysis';
+  bump();
+  syncRoute();
+  return true;
+}
+
+/** The engine games played out from a stored game, optionally only those from one position of it. */
+export const playedOutFrom = (uid: string, ply?: number) =>
+  state.allGames.filter(g => g.origin === uid && (ply == null || g.originPly === ply));
+
+/** Shows the engine games played out from a stored game in the database view. */
+export function showPlayedOut(uid: string) {
+  setPool('engine');
+  setFilter({ ...emptyFilter(), origin: uid });
+  setView('db');
+}
+
 export async function openPgn(pgn: string) {
   if (!(await leaveOk())) return;
   const game = parseGame(pgn);
@@ -357,7 +407,7 @@ export async function saveSession(silent = false) {
   s.dirty = false; // edits made while the write is in flight set it again and trigger the next autosave
   try {
   const meta = metaFromPgn(pgn, 'Eingabe');
-  if (state.pool === 'online') meta.online = true; // a game entered while the online database is shown belongs there
+  if (state.pool === 'online' && !isEngineGame(meta)) meta.online = true; // a game entered while the online database is shown belongs there
   const rep = reportMatches(s.report, s.game);
   if (s.gameId == null) {
     await addGames([{ meta, pgn }]);

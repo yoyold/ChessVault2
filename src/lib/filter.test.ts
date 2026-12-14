@@ -90,6 +90,15 @@ describe('filter helpers', () => {
   });
 });
 
+describe('origin filter', () => {
+  it('keeps the engine games played out from one game', () => {
+    const list = [meta({ id: 1, origin: 'u1' }), meta({ id: 2, origin: 'u2' }), meta({ id: 3 })];
+    expect(list.filter(buildPredicate({ ...emptyFilter(), origin: 'u1' })).map(g => g.id)).toEqual([1]);
+    expect(list.filter(buildPredicate(emptyFilter())).map(g => g.id)).toEqual([1, 2, 3]);
+    expect(countActive({ ...emptyFilter(), origin: 'u1' })).toBe(1);
+  });
+});
+
 describe('properties', () => {
   const name = fc.constantFrom('Dony, Lukas', 'Müller, Jörg', 'MÜLLER, Anna', 'Carlsen, Magnus', '?');
   const gameArb = fc.record({
@@ -99,6 +108,7 @@ describe('properties', () => {
     moves: fc.constantFrom('', 'e4', 'e4 c6', 'e4 c6 d4', 'd4 d5'), plies: fc.nat(120), tc: fc.constantFrom('', 'Blitz', 'Klassisch'),
     tags: fc.subarray(['Verein', 'Turnier']), fav: fc.boolean(), accW: fc.option(fc.constant(90), { nil: undefined }),
     whiteTitle: fc.constantFrom(undefined, '', 'GM', 'BOT'), blackTitle: fc.constantFrom(undefined, 'IM'),
+    origin: fc.constantFrom(undefined, 'u1', 'u2'),
   }).map(p => meta(p));
 
   // One constraint per filter field, each with a value that matters for the games above.
@@ -121,6 +131,7 @@ describe('properties', () => {
     tc: fc.constantFrom('Blitz', 'Klassisch').map(tc => ({ tc })),
     tag: fc.constant({ tag: 'Verein' }),
     title: fc.constantFrom('any', 'GM', 'BOT').map(title => ({ title })),
+    origin: fc.constantFrom('u1', 'u2').map(origin => ({ origin })),
     favOnly: fc.constant({ favOnly: true }),
     analyzedOnly: fc.constant({ analyzedOnly: true }),
   };

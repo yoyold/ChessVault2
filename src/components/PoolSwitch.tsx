@@ -1,15 +1,27 @@
 import { useMemo } from 'react';
-import { setPool, useStore } from '../lib/store';
-import { isOnline } from '../lib/meta';
+import { Pool, poolOfGame, setPool, useStore } from '../lib/store';
 
-/** Switches every game-based view between the over-the-board and the online database. */
+export const POOL_LABEL: Record<Pool, string> = { otb: 'OTB', online: 'Online', engine: 'Engine' };
+
+/**
+ * Switches every game-based view between the over-the-board, the online and the engine database. The
+ * engine database – games played against Stockfish on the analysis board – shows up once it has a game.
+ */
 export function PoolSwitch() {
   const { allGames, pool } = useStore();
-  const online = useMemo(() => allGames.filter(isOnline).length, [allGames]);
+  const n = useMemo(() => {
+    const c: Record<Pool, number> = { otb: 0, online: 0, engine: 0 };
+    for (const g of allGames) c[poolOfGame(g)]++;
+    return c;
+  }, [allGames]);
+  const pools: Pool[] = n.engine || pool === 'engine' ? ['otb', 'online', 'engine'] : ['otb', 'online'];
   return (
-    <div className="seg pool-switch" title="OTB- und Online-Partien getrennt anzeigen">
-      <button className={pool === 'otb' ? 'on' : ''} onClick={() => setPool('otb')}>OTB <span className="muted">{(allGames.length - online).toLocaleString('de')}</span></button>
-      <button className={pool === 'online' ? 'on' : ''} onClick={() => setPool('online')}>Online <span className="muted">{online.toLocaleString('de')}</span></button>
+    <div className="seg pool-switch" title="OTB-, Online- und Engine-Partien getrennt anzeigen">
+      {pools.map(p => (
+        <button key={p} className={pool === p ? 'on' : ''} onClick={() => setPool(p)}
+          title={p === 'engine' ? 'Partien gegen Stockfish, am Analysebrett ausgespielt' : undefined}
+        >{POOL_LABEL[p]} <span className="muted">{n[p].toLocaleString('de')}</span></button>
+      ))}
     </div>
   );
 }

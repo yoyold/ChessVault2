@@ -3,7 +3,7 @@ import type { GameMeta } from '../lib/db';
 import { mySide, openGame, setPlayer, setView, useStore } from '../lib/store';
 import { editions, eventKey } from '../lib/meta';
 import { resultLabel } from '../lib/filter';
-import { PoolSwitch } from './PoolSwitch';
+import { POOL_LABEL, PoolSwitch } from './PoolSwitch';
 import { TitleBadge } from './ui';
 
 interface Row { g: GameMeta; white: boolean; opp: string; oppElo: number; myElo: number; pts: number | null }
@@ -118,7 +118,7 @@ export function TournamentsView() {
         </div>
       ) : !all.length ? (
         <div className="welcome">
-          <p>Keine Turniere gefunden. Turniere werden aus dem Feld „Event“ deiner eigenen {pool === 'otb' ? 'OTB' : 'Online'}-Partien gebildet.</p>
+          <p>Keine Turniere gefunden. Turniere werden aus dem Feld „Event“ deiner eigenen {POOL_LABEL[pool]}-Partien gebildet.</p>
         </div>
       ) : (
         <>
