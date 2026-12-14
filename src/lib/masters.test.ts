@@ -2,7 +2,7 @@
 // is read, the cache by position, the PGN export and the rate limit – the last one is the code both
 // external services share, so it is pinned here once.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cachedMasters, fetchMasterPgn, fetchMasters, MAX_PLIES } from './masters';
+import { cachedLichess, cachedMasters, fetchLichessDb, fetchMasterPgn, fetchMasters, getLichessToken, MAX_PLIES, setLichessToken } from './masters';
 
 /** One position per test, so the module's cache keeps them apart. */
 const pos = (n: number) => `rnbqkbnr/pppppppp/8/8/8/${n}N5/PPPPPPPP/R1BQKBNR b KQkq - 0 1`.replace(`${n}N5`, n ? `${n}N${7 - n}` : 'N7');
@@ -104,6 +104,68 @@ describe('fetchMasterPgn', () => {
     await expect(fetchMasterPgn('nope')).rejects.toThrow('Lichess-Fehler 404');
     vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('Failed to fetch'); }));
     await expect(fetchMasterPgn('nope')).rejects.toThrow('Meisterpartie nicht erreichbar.');
+  });
+});
+
+describe('fetchLichessDb', () => {
+  const Q = { speeds: ['rapid', 'blitz'], ratings: [2000, 1800] };
+  afterEach(() => setLichessToken(''));
+
+  it('keeps the token in this browser alone, and an empty one removes it', () => {
+    setLichessToken('  lip_abc ');
+    expect(getLichessToken()).toBe('lip_abc');
+    expect(localStorage.getItem('caissa.lichessToken')).toBe('lip_abc');
+    setLichessToken('');
+    expect(getLichessToken()).toBe('');
+    expect(localStorage.getItem('caissa.lichessToken')).toBeNull();
+  });
+
+  it('asks nothing without a token and says where to put one', async () => {
+    const f = serve(ANSWER);
+    await expect(fetchLichessDb(pos(8), Q)).rejects.toThrow('Zugriffstoken');
+    expect(f).not.toHaveBeenCalled();
+  });
+
+  it('sends the token and the choice of speeds and ratings, in the explorer\'s order', async () => {
+    setLichessToken('lip_abc');
+    const f = serve({ ...ANSWER, topGames: [{ id: 'q1', winner: 'black', month: '2024-03', speed: 'blitz', white: { name: 'a', rating: 2010 }, black: { name: 'b', rating: 2050 } }] });
+    const d = await fetchLichessDb(pos(9), Q);
+    const [u, init] = f.mock.calls[0];
+    const url = new URL(String(u));
+    expect(url.origin + url.pathname).toBe('https://explorer.lichess.ovh/lichess');
+    expect(url.searchParams.get('speeds')).toBe('blitz,rapid');
+    expect(url.searchParams.get('ratings')).toBe('1800,2000');
+    expect(url.searchParams.get('recentGames')).toBe('0');
+    expect(init?.headers).toMatchObject({ Authorization: 'Bearer lip_abc' });
+    // Lichess games carry the month instead of the year, and their speed
+    expect(d.games[0]).toMatchObject({ id: 'q1', result: '0-1', year: 2024, speed: 'blitz' });
+  });
+
+  it('leaves the speeds and ratings out when none is chosen, which means all', async () => {
+    setLichessToken('lip_abc');
+    const f = serve(ANSWER);
+    await fetchLichessDb(pos(10), { speeds: [], ratings: [] });
+    const url = new URL(String(f.mock.calls[0][0]));
+    expect(url.searchParams.has('speeds')).toBe(false);
+    expect(url.searchParams.has('ratings')).toBe(false);
+  });
+
+  it('caches by position and choice, apart from the masters', async () => {
+    setLichessToken('lip_abc');
+    const f = serve(ANSWER);
+    const fen = pos(11);
+    const d = await fetchLichessDb(fen, Q);
+    expect(cachedLichess(fen, { speeds: ['blitz', 'rapid'], ratings: [1800, 2000] })).toBe(d); // order does not matter
+    expect(cachedLichess(fen, { speeds: ['blitz'], ratings: [1800, 2000] })).toBeUndefined();
+    expect(cachedMasters(fen)).toBeUndefined();
+    await fetchLichessDb(fen, Q);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
+  it('names a refused token', async () => {
+    setLichessToken('lip_bad');
+    serve({}, 401);
+    await expect(fetchLichessDb(pos(12), Q)).rejects.toThrow('Zugriffstoken abgelehnt');
   });
 });
 

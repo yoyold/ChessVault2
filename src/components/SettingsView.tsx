@@ -6,6 +6,34 @@ import { bump, loadGames, runSync, setSettings, state, toast, useStore } from '.
 import { Field } from './ui';
 import { buildDetails } from '../lib/build';
 import { engine, engineCapabilities, engineSetup, maxThreads } from '../lib/engine';
+import { getLichessToken, setLichessToken } from '../lib/masters';
+
+/** The Lichess access token for the Lichess database; kept in this browser only, never synced. */
+function LichessCard() {
+  const [tok, setTok] = useState(getLichessToken());
+  const saved = getLichessToken();
+  return (
+    <div className="card pad">
+      <h3>Lichess <span className={'pill ' + (saved ? 'idle' : 'off')}>{saved ? 'Token hinterlegt' : 'kein Token'}</span></h3>
+      <p className="muted">
+        Den Reiter „Lichess-Partien“ im Analysebrett beantwortet Lichess nur mit einem Zugriffstoken. Die Meisterdatenbank geht auch ohne.
+      </p>
+      <ol className="steps">
+        <li>Bei Lichess angemeldet <a href="https://lichess.org/account/oauth/token/create?description=ChessVault2" target="_blank" rel="noreferrer">ein persönliches Token erzeugen</a> –
+          es braucht <b>keine</b> Berechtigung, alle Häkchen bleiben leer.</li>
+        <li>Das Token hier eintragen und speichern.</li>
+      </ol>
+      <div className="form-grid">
+        <Field label="Lichess-Zugriffstoken"><input type="password" value={tok} onChange={e => setTok(e.target.value)} placeholder="lip_…" autoComplete="off" /></Field>
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={tok.trim() === saved} onClick={() => { setLichessToken(tok); bump(); toast(tok.trim() ? 'Lichess-Token gespeichert.' : 'Lichess-Token entfernt.'); }}>Speichern</button>
+        {saved && <button className="btn" onClick={() => { setLichessToken(''); setTok(''); bump(); toast('Lichess-Token entfernt.'); }}>Entfernen</button>}
+      </div>
+      <p className="muted small">Das Token wird nur in diesem Browser gespeichert, nicht synchronisiert und ausschließlich an explorer.lichess.ovh gesendet.</p>
+    </div>
+  );
+}
 
 const snapLabel = (s: Snapshot) => {
   const date = new Date(`${s.day}T00:00`).toLocaleDateString('de', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
@@ -131,6 +159,8 @@ export function SettingsView() {
           <ThreadsField threads={settings.threads} />
         </div>
       </div>
+
+      <LichessCard />
 
       <div className="card pad">
         <h3>Geräte-Sync <span className={'pill ' + sync.state}>{sync.state === 'off' ? 'nicht eingerichtet' : sync.state === 'busy' ? 'läuft …' : sync.state === 'error' ? 'Fehler' : 'aktiv'}</span></h3>

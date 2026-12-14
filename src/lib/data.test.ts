@@ -229,6 +229,19 @@ describe('position index and what reads it', () => {
     expect(posKey(fen)).toBe('rnbqkbnr/pp2pppp/3p4/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -');
   });
 
+  it('lets a call made during a run wait until its own games are in the index', async () => {
+    const before = state.allGames.slice();
+    await importPgnText(game('Late', 'Comer', '1. b3 e5'), 'PGN');
+    const all = await db.games.toArray();
+    // A run that has to drop a game first waits on the database before it indexes anything …
+    const running = syncIndex(before.slice(1));
+    // … so this call finds it in progress, and must not return before the new game is in.
+    await syncIndex(all);
+    expect(findPosition('rnbqkbnr/pppppppp/8/8/8/1P6/P1PPPPPP/RNBQKBNR b KQkq - 0 1')).toHaveLength(1);
+    expect(findPosition(START_FEN)).toHaveLength(7);
+    await running;
+  });
+
   it('builds an opening report for a position', () => {
     const r = openingReport(state.allGames, START_FEN, ['dony, lukas']);
     expect(r.total).toBe(6);

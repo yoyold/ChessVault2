@@ -21,7 +21,8 @@ vi.mock('./engine', async orig => {
   };
 });
 
-const { analyzeGame, countClasses, errorCounts, isError } = await import('./report');
+const { analyzeGame, countClasses, errorCounts, gamePhases, isError, phaseAccuracy } = await import('./report');
+type Report = import('./report').Report;
 const { parseGame } = await import('./pgn');
 const { mainline, START_FEN } = await import('./tree');
 
@@ -104,5 +105,58 @@ describe('nagColor', () => {
     expect(nagColor(6)).toBe(CLASS_INFO.inaccuracy.color);
     expect(nagColor(5)).toBe(INTERESTING_COLOR);
     expect(nagColor(14)).toBeUndefined();
+  });
+});
+
+describe('game phases', () => {
+  const fensOf = (sans: string[]) => { const c = new Chess(); return [c.fen(), ...sans.map(s => (c.move(s), c.fen()))]; };
+
+  it('starts in the opening and stays there while both back ranks are full', () => {
+    expect(gamePhases(fensOf(['e4', 'e5', 'Nf3', 'Nc6']))).toEqual(Array(5).fill('opening'));
+  });
+
+  it('reaches the middlegame once a side has cleared its back rank', () => {
+    const sans = ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'd3', 'd6', 'Be3', 'Be6', 'Nc3', 'Nf6', 'Qd2'];
+    const p = gamePhases(fensOf(sans));
+    // after Nc3 White's back rank still holds R, Q, K, R – four, not yet sparse
+    expect(p[11]).toBe('opening');
+    // Qd2 leaves R, K, R
+    expect(p[13]).toBe('middlegame');
+  });
+
+  it('calls six pieces or fewer an endgame, and a phase never goes back', () => {
+    const fens = ['4k3/8/8/8/8/8/8/R3K2R w - - 0 1', 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1'];
+    expect(gamePhases(fens)).toEqual(['endgame', 'endgame']);
+    expect(gamePhases(['r3k2r/8/8/8/8/8/8/R2QK2R w - - 0 1'])).toEqual(['endgame']);
+    expect(gamePhases(['rn2k2r/8/8/8/8/8/8/RN1QK2R w - - 0 1'])).toEqual(['middlegame']); // seven pieces, sparse back ranks
+  });
+});
+
+describe('phaseAccuracy', () => {
+  const move = (acc: number) => ({ cls: 'best' as const, loss: 0, acc });
+  const rep = (accs: number[]): Report => ({ depth: 10, sans: [], evals: [], moves: accs.map(move), accW: 0, accB: 0, created: 0 });
+  const OPEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+  const OPEN_B = 'rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1';
+  const END_W = '4k3/8/8/8/8/8/8/R3K3 w - - 0 1';
+  const END_B = '4k3/8/8/8/8/8/8/R3K3 b - - 0 1';
+
+  it('splits the moves by phase and side', () => {
+    const out = phaseAccuracy(rep([100, 80, 60, 40]), [OPEN, OPEN_B, END_W, END_B]);
+    expect(out.opening).toEqual({ w: 100, b: 80 });
+    expect(out.endgame).toEqual({ w: 60, b: 40 });
+    expect(out.middlegame).toBeUndefined();
+  });
+
+  it('leaves out a side without a move in that phase', () => {
+    const out = phaseAccuracy(rep([90]), [END_B]);
+    expect(out).toEqual({ endgame: { b: 90 } });
+  });
+
+  it('agrees with the whole-game accuracy of a real report', async () => {
+    const g = parseGame('1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *');
+    const line = mainline(g.root);
+    const r = (await analyzeGame(START_FEN, line, 10, () => {}, { cancelled: false }))!;
+    const out = phaseAccuracy(r, [START_FEN, ...line.slice(0, -1).map(n => n.fen)]);
+    expect(out.opening).toEqual({ w: r.accW, b: r.accB });
   });
 });

@@ -215,3 +215,57 @@ export function errorCounts(r: Report, startsWhite: boolean): { w: [number, numb
   const c = countClasses(r, startsWhite);
   return { w: [c.inaccuracy[0], c.mistake[0], c.blunder[0]], b: [c.inaccuracy[1], c.mistake[1], c.blunder[1]] };
 }
+
+// ---- Game phases ----
+
+export type Phase = 'opening' | 'middlegame' | 'endgame';
+export const PHASES: Phase[] = ['opening', 'middlegame', 'endgame'];
+export const PHASE_LABEL: Record<Phase, string> = { opening: 'Eröffnung', middlegame: 'Mittelspiel', endgame: 'Endspiel' };
+
+/** Pieces other than kings and pawns, and how many of its own pieces each side still has on its back rank. */
+function material(fen: string): { pieces: number; backW: number; backB: number } {
+  const rows = fen.split(' ')[0].split('/');
+  const count = (row: string, re: RegExp) => (row.match(re) ?? []).length;
+  return {
+    pieces: (rows.join('').match(/[nbrqNBRQ]/g) ?? []).length,
+    backW: count(rows[7] ?? '', /[NBRQK]/g),
+    backB: count(rows[0] ?? '', /[nbrqk]/g),
+  };
+}
+
+/**
+ * The phase of every position, after the rules of Lichess' divider: the middlegame starts once at most
+ * ten pieces (kings and pawns aside) are left or a side has cleared its back rank down to three or
+ * fewer, the endgame once at most six are left. A phase never goes back.
+ */
+export function gamePhases(fens: string[]): Phase[] {
+  let phase: Phase = 'opening';
+  return fens.map(fen => {
+    const m = material(fen);
+    if (m.pieces <= 6) phase = 'endgame';
+    else if (phase === 'opening' && (m.pieces <= 10 || m.backW < 4 || m.backB < 4)) phase = 'middlegame';
+    return phase;
+  });
+}
+
+/**
+ * Accuracy per side in each phase of the game, by the phase of the position each move was played in.
+ * `fens` are the positions before every move of the report – the starting position and then the
+ * position after each move but the last. A phase without a move of that side is left out.
+ */
+export function phaseAccuracy(r: Report, fens: string[]): Partial<Record<Phase, { w?: number; b?: number }>> {
+  const phases = gamePhases(fens);
+  const acc: Record<Phase, { w: number[]; b: number[] }> = { opening: { w: [], b: [] }, middlegame: { w: [], b: [] }, endgame: { w: [], b: [] } };
+  r.moves.forEach((m, i) => {
+    if (!fens[i]) return;
+    const white = fens[i].split(' ')[1] === 'w';
+    acc[phases[i]][white ? 'w' : 'b'].push(m.acc);
+  });
+  const out: Partial<Record<Phase, { w?: number; b?: number }>> = {};
+  for (const p of PHASES) {
+    const { w, b } = acc[p];
+    if (!w.length && !b.length) continue;
+    out[p] = { ...(w.length ? { w: accuracyOf(w) } : {}), ...(b.length ? { b: accuracyOf(b) } : {}) };
+  }
+  return out;
+}
