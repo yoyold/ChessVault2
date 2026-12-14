@@ -18,8 +18,8 @@ export default defineConfig({
       // Floors just under the current figures (all files count towards the global ones): coverage may grow
       // but not shrink. Raise them when a change lifts the numbers. CI runs `npm run test:coverage`.
       thresholds: {
-        statements: 56, branches: 44, functions: 44, lines: 61,
-        'src/lib/**': { statements: 80, branches: 72, functions: 84, lines: 84 },
+        statements: 58, branches: 46, functions: 45, lines: 63,
+        'src/lib/**': { statements: 82, branches: 75, functions: 86, lines: 86 },
       },
     },
   },

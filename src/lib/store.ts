@@ -1,8 +1,9 @@
 import { useSyncExternalStore } from 'react';
-import { db, GameMeta, onLocalChange, updateGame, addGames, kvGet, kvSet, patchGames } from './db';
+import { db, GameMeta, onLocalChange, updateGame, addGames, kvGet, kvSet, patchGames, patchGamesPgn } from './db';
 import { Game, Node, newGame, mainline, stripSan } from './tree';
 import { parseGame, parseHeaders, serializeGame } from './pgn';
-import { isOnline, metaFromPgn, normalizeDate } from './meta';
+import { isOnline, metaFromPgn, nameKey, normalizeDate } from './meta';
+import { renameInGame } from './playernames';
 import { openingOfMoves } from './openings';
 import { normTitle } from './titles';
 import { analyzeGame, errorCounts, Report } from './report';
@@ -397,6 +398,37 @@ export function myNames(): string[] {
 export function mySide(g: { white: string; black: string }, names = myNames()): 'w' | 'b' | null {
   const w = names.includes(g.white.toLowerCase()), b = names.includes(g.black.toLowerCase());
   return w === b ? null : w ? 'w' : 'b';
+}
+
+/**
+ * Renames every game of the given players to `to` – in the record and in the PGN, across both pools – and
+ * returns the number of games changed. The game on the board takes the new name too, and the dossier
+ * follows when it showed one of the old names.
+ */
+export async function mergePlayers(names: string[], to: string): Promise<number> {
+  to = to.trim();
+  const keys = new Set(names.map(n => nameKey(n.trim())).filter(Boolean));
+  if (!to || !keys.size) return 0;
+  await flushSession(); // an edit waiting for the autosave must not write the old name back afterwards
+  const hits = state.allGames.filter(g => keys.has(nameKey(g.white)) || keys.has(nameKey(g.black)));
+  const patches = new Map<number, Partial<GameMeta>>();
+  await patchGamesPgn(hits.map(g => g.id!), (g, pgn) => {
+    const r = renameInGame(g, pgn, keys, to);
+    if (r) patches.set(g.id!, r.patch);
+    return r;
+  });
+  for (const g of hits) Object.assign(g, patches.get(g.id!));
+  const s = state.session;
+  if (s.gameId != null && patches.has(s.gameId)) {
+    const p = patches.get(s.gameId)!;
+    if (p.white) s.game.headers.White = p.white;
+    if (p.black) s.game.headers.Black = p.black;
+  }
+  if (state.player && keys.has(nameKey(state.player))) { state.player = to; syncRoute(true); }
+  state.allGames = [...state.allGames]; // a new list, so views that memoise on it read the names again
+  state.games = poolOf(state.allGames, state.pool);
+  bump();
+  return patches.size;
 }
 
 // ---------- Background analysis ----------

@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, deleteGames, shardOf, updateGame } from './db';
 import { importPgnText } from './importers';
 import { exportBackup, importBackup } from './sync';
-import { loadGames, mySide, readTitles, setPool, setSettings, state } from './store';
+import { loadGames, mergePlayers, mySide, openGame, readTitles, setPlayer, setPool, setSettings, setView, state } from './store';
 import { findPosition, posKey, syncIndex } from './posindex';
 import { addLines, createRep, ensureRep, loadRep, loadReps, removeLine, renameRep, repIndex, repName, repsOf, targetRep, deleteRep, gaps, ownStats, suggestionGroups } from './repertoire';
 import { deleteNote, noteFor, parseTags, saveNote } from './notes';
 import { openingReport } from './openingreport';
 import { prepare } from './prep';
-import { parseGame } from './pgn';
+import { parseGame, parseHeaders } from './pgn';
 import { mainline, START_FEN } from './tree';
 import { nameKey } from './meta';
 import { ANNOTATED, resetDb, SCHOLARS_MATE } from '../test/fixtures';
@@ -149,6 +149,37 @@ describe('store', () => {
     setPool('online');
     expect(state.games.map(g => g.white)).toEqual(['a']);
     setPool('otb');
+  });
+
+  it('merges player names in records, PGN, both pools, the open game and the dossier', async () => {
+    await importPgnText([
+      game('Carlsen, M.', 'Muster', '1. e4 e5'),
+      game('Muster', 'Magnus Carlsen', '1. d4 d5', '0-1', '[Site "https://lichess.org/abcdEFGH"]'),
+      game('Carlsen, Magnus', 'Other', '1. c4 c5'),
+      game('A', 'B', '1. Nf3 Nf6'),
+    ].join('\n'), 'PGN');
+    await loadGames();
+    await db.games.toCollection().modify({ dirty: 0 });
+    const first = state.allGames.find(g => g.white === 'Carlsen, M.')!;
+    await openGame(first.id!);
+    setPlayer('carlsen, m.');
+    const n = await mergePlayers(['Carlsen, M.', 'Magnus Carlsen', 'Carlsen, Magnus'], ' Carlsen, Magnus ');
+    expect(n).toBe(2); // the third game already carries the name
+    const rows = await db.games.toArray();
+    const names = rows.map(g => [g.white, g.black, g.dirty]).sort();
+    expect(names).toEqual([
+      ['A', 'B', 0], ['Carlsen, Magnus', 'Muster', 1], ['Carlsen, Magnus', 'Other', 0], ['Muster', 'Carlsen, Magnus', 1],
+    ]);
+    for (const r of rows) {
+      const h = parseHeaders((await db.pgns.get(r.id!))!.pgn);
+      expect([h.White, h.Black]).toEqual([r.white, r.black]);
+    }
+    expect(state.allGames.filter(g => [g.white, g.black].includes('Carlsen, Magnus'))).toHaveLength(3);
+    expect(state.session.game.headers.White).toBe('Carlsen, Magnus');
+    expect(state.player).toBe('Carlsen, Magnus');
+    expect(await mergePlayers([], 'X')).toBe(0);
+    expect(await mergePlayers(['A'], ' ')).toBe(0);
+    setView('db');
   });
 
   it('finds the owner\'s side', () => {

@@ -36,6 +36,10 @@ The user interface is in German.
   every gap with the move you usually play in that position, ready to be taken into one of your repertoires with one click. A line
   answered by any repertoire of that colour counts as covered, move order aside – a transposition into one of your lines is followed
   instead of being reported as a gap.
+- **Merging player names**: one player written several ways („Carlsen, Magnus“, „Magnus Carlsen“, „Carlsen, M.“) becomes one
+  name. The opponents page suggests the names that look like one person – the same words in another order or without accents, or
+  a first name cut to an initial where exactly one full name fits – and any names can be merged by hand, from the list or a
+  dossier. The chosen name is written into the game and its PGN in both pools, and syncs like any other change.
 - **Opening tree by position**: statistics from your own database for the current position – transpositions included – with the games that reach it. Any position can also be used as a database filter.
 - **Position notes**: text and tags attached to a position rather than a game; the note shows up in every game that reaches the position. A notes page lists and searches them.
 - **Statistics**: score by colour, opening (with accuracy), opponent strength, year, tournament, opponent and time control; rating history; errors per game; period filter; several own player names.

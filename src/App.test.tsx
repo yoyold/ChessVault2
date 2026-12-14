@@ -100,4 +100,22 @@ describe('App', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     (window as any).__narrow = false;
   });
+
+  it('merges two spellings of a player from the suggestions', async () => {
+    errors.length = 0;
+    await importPgnText(SCHOLARS_MATE.replace('Muster, Max', 'Max Muster').replace('2024.03.01', '2025.06.06'), 'PGN');
+    await act(() => initApp());
+    act(() => setView('players'));
+    render(<App />);
+    fireEvent.click(screen.getByText('Namen zusammenführen'));
+    const dialog = screen.getByRole('dialog', { name: 'Spielernamen zusammenführen' });
+    expect(dialog.textContent).toContain('Max Muster');
+    const ask = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fireEvent.click(screen.getByText('Zusammenführen', { selector: '.merge-to button' }));
+    await waitFor(() => expect(state.allGames.filter(g => g.black === 'Muster, Max')).toHaveLength(state.allGames.filter(g => /Muster/.test(g.black)).length));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/Keine Namen gefunden/)).toBeTruthy();
+    ask.mockRestore();
+    expect(errors).toEqual([]);
+  });
 });
