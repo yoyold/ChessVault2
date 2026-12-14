@@ -102,6 +102,29 @@ export async function patchGames(ids: number[], fn: (g: GameMeta) => Partial<Gam
   changed();
 }
 
+/**
+ * Like `patchGames`, for a change that has to reach the stored PGN as well (a player's name lives in
+ * both): `fn` gets the record and its PGN and returns the patch and the new PGN, or null to leave the
+ * game as it is – it is then not marked for upload either.
+ */
+export async function patchGamesPgn(ids: number[], fn: (g: GameMeta, pgn: string) => { patch: Partial<GameMeta>; pgn: string } | null) {
+  await db.transaction('rw', db.games, db.pgns, async () => {
+    const now = Date.now();
+    const rows = await db.games.bulkGet(ids);
+    const pgns = await db.pgns.bulkGet(ids);
+    const games: GameMeta[] = [], texts: { id: number; pgn: string }[] = [];
+    rows.forEach((g, i) => {
+      const r = g && fn(g, pgns[i]?.pgn ?? '');
+      if (!g || !r) return;
+      games.push({ ...g, ...r.patch, updated: now, dirty: 1 });
+      if (pgns[i]) texts.push({ id: g.id!, pgn: r.pgn });
+    });
+    await db.games.bulkPut(games);
+    await db.pgns.bulkPut(texts);
+  });
+  changed();
+}
+
 /** Deletes games (as tombstones, so the deletion syncs to other devices). */
 export async function deleteGames(ids: number[]) {
   await db.transaction('rw', db.games, db.pgns, db.reports, async () => {

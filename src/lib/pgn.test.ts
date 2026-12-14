@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
 import { Chess } from 'chess.js';
-import { cleanComment, moveNag, movetextOf, parseGame, parseHeaders, quickMainline, serializeGame, splitPgn } from './pgn';
+import { cleanComment, moveNag, movetextOf, parseGame, parseHeaders, quickMainline, serializeGame, setHeaders, splitPgn } from './pgn';
 import { addMove, mainline, newGame, type Game, type Node } from './tree';
 import { ANNOTATED, SCHOLARS_MATE } from '../test/fixtures';
 
@@ -257,6 +257,20 @@ function digest(g: Game) {
   return walk(g.root);
 }
 
+describe('setHeaders', () => {
+  it('replaces a header in place and keeps everything else as it was', () => {
+    const out = setHeaders(SCHOLARS_MATE, { White: 'Neu "X"' });
+    expect(out).toBe(SCHOLARS_MATE.replace('[White "Dony, Lukas"]', '[White "Neu \\"X\\""]'));
+    expect(parseHeaders(out).White).toBe('Neu "X"');
+  });
+
+  it('adds a missing header after the header block, or on top without one', () => {
+    const out = setHeaders('[Event "E"]\r\n[Result "*"]\r\n\r\n1. e4 *', { White: 'W', Result: '1-0' });
+    expect(out).toBe('[Event "E"]\r\n[Result "1-0"]\r\n[White "W"]\n\r\n1. e4 *');
+    expect(setHeaders('1. e4 *', { Black: 'B' })).toBe('[Black "B"]\n1. e4 *');
+  });
+});
+
 describe('properties', () => {
   it('reading a written game gives back the same game', () => {
     fc.assert(fc.property(gameArb, g => {
@@ -271,13 +285,23 @@ describe('properties', () => {
     }), { numRuns: 200 });
   });
 
+  // Header values with the characters that need escaping, as a game would carry them.
+  const value = fc.stringOf(fc.constantFrom('a', 'ß', ' ', '"', '\\', ']', '[', '}', '1'), { minLength: 1, maxLength: 10 })
+    .filter(s => s.trim() === s);
+
   it('keeps header values with quotes and backslashes', () => {
-    const value = fc.stringOf(fc.constantFrom('a', 'ß', ' ', '"', '\\', ']', '[', '}', '1'), { minLength: 1, maxLength: 10 })
-      .filter(s => s.trim() === s);
     fc.assert(fc.property(fc.dictionary(fc.constantFrom('White', 'Black', 'Event', 'Opening', 'X_Note'), value), headers => {
       const g = newGame();
       Object.assign(g.headers, headers);
       expect(parseHeaders(serializeGame(g))).toMatchObject(headers);
+    }));
+  });
+
+  it('setHeaders sets what parseHeaders reads and leaves the moves alone', () => {
+    fc.assert(fc.property(fc.dictionary(fc.constantFrom('White', 'Black', 'Event', 'X_Note'), value), headers => {
+      const pgn = setHeaders(ANNOTATED, headers);
+      expect(parseHeaders(pgn)).toEqual({ ...parseHeaders(ANNOTATED), ...headers });
+      expect(movetextOf(pgn)).toBe(movetextOf(ANNOTATED));
     }));
   });
 });

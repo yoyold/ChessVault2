@@ -37,6 +37,30 @@ export function parseHeaders(pgn: string): Record<string, string> {
   return h;
 }
 
+/**
+ * Sets header values in a stored PGN without parsing the moves: a line that is there is replaced in
+ * place, a missing one goes in after the last header (or on top when there is none). Everything else –
+ * the other headers, their order, the movetext – stays byte for byte as it was.
+ */
+export function setHeaders(pgn: string, values: Record<string, string>): string {
+  let out = pgn;
+  for (const [tag, value] of Object.entries(values)) {
+    const line = `[${tag} "${value.replace(/(["\\])/g, '\\$1')}"]`;
+    const re = new RegExp(`^([ \\t]*)\\[${tag}\\s+"(?:[^"\\\\]|\\\\.)*"\\]([ \\t\\r]*)$`, 'm');
+    if (re.test(out)) { out = out.replace(re, (_m, indent: string, tail: string) => indent + line + tail); continue; }
+    // After the last line of the header block, which ends at the first line that is no header.
+    const lines = out.split('\n');
+    let last = -1;
+    for (let i = 0; i < lines.length; i++) {
+      if (/^\s*\[[A-Za-z0-9_]+\s+"(?:[^"\\]|\\.)*"\]\s*$/.test(lines[i])) last = i;
+      else if (lines[i].trim() || last >= 0) break;
+    }
+    lines.splice(last + 1, 0, line);
+    out = lines.join('\n');
+  }
+  return out;
+}
+
 export function movetextOf(pgn: string): string {
   return pgn.replace(HEADER_RE, '').trim();
 }

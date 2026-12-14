@@ -737,6 +737,19 @@ label.btn { display: inline-block; }
 
 /* ---------- Players: the index and one player's dossier ---------- */
 input.player-search { width: calc(220 * var(--u)); max-width: 100%; }
+
+/* Merging player names */
+.merge-tabs { margin-bottom: calc(12 * var(--u)); }
+input.merge-search { width: 100%; margin: calc(8 * var(--u)) 0; }
+.merge-list { display: flex; flex-direction: column; gap: calc(8 * var(--u)); }
+.merge-group .check { padding-bottom: calc(4 * var(--u)); }
+.merge-group .num { min-width: calc(36 * var(--u)); text-align: right; }
+.merge-to { gap: calc(8 * var(--u)); margin-top: calc(6 * var(--u)); }
+.merge-to input { flex: 1; min-width: 0; }
+.merge-pick { display: flex; gap: calc(8 * var(--u)); align-items: center; border: 1px solid var(--line); background: none; color: var(--text);
+  border-radius: calc(4 * var(--u)); padding: calc(6 * var(--u)) calc(10 * var(--u)); cursor: pointer; text-align: left; }
+.merge-pick:hover { background: var(--raised); }
+.merge-list:has(.merge-pick) { gap: calc(3 * var(--u)); }
 .players .exp-table td.num { white-space: nowrap; }
 .own-tag { margin-left: calc(6 * var(--u)); padding: 0 calc(5 * var(--u)); border: 1px solid var(--line-strong); border-radius: calc(3 * var(--u)); font-size: calc(11 * var(--u)); color: var(--muted); }
 .player-meta { margin-top: calc(-6 * var(--u)); }

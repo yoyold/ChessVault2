@@ -11,6 +11,7 @@ import { emptyFilter, myNames, openGame, setFilter, setPlayer, setView, toast, u
 import { lineText, useRepertoires } from './RepertoireView';
 import { RepPick } from './RepPick';
 import { PoolSwitch } from './PoolSwitch';
+import { MergeNames } from './MergeNames';
 import { RatingChart, TitleBadge, WdlBar } from './ui';
 
 /** How many rows the index shows at once; a bigger database is narrowed down by the search instead. */
@@ -37,6 +38,7 @@ export function PlayersView() {
 function PlayerIndex() {
   const { games, settings } = useStore();
   const [q, setQ] = useState('');
+  const [merging, setMerging] = useState(false);
   // The list is the opponents' – the owner's own names are left out of it.
   const rows = useMemo(() => playerIndex(games, myNames().map(nameKey)).filter(r => !r.own), [games, settings.me]);
   const needle = nameKey(q.trim());
@@ -56,8 +58,10 @@ function PlayerIndex() {
         <h1>Gegner</h1>
         <span className="grow" />
         <PoolSwitch />
+        <button className="btn" onClick={() => setMerging(true)} title="Verschiedene Schreibweisen eines Spielers zu einem Namen vereinen">Namen zusammenführen</button>
         <input className="player-search" value={q} placeholder="Name suchen …" onChange={e => setQ(e.target.value)} />
       </div>
+      {merging && <MergeNames onClose={() => setMerging(false)} />}
       <div className="card">
         <div className="exp-sub" style={{ borderTop: 0 }}>
           {hits.length.toLocaleString('de')} von {rows.length.toLocaleString('de')} Gegnern
@@ -97,6 +101,7 @@ function PlayerDossier({ name }: { name: string }) {
   const { games, settings } = useStore();
   const d = useMemo(() => dossier(games, name, myNames().map(nameKey)), [games, name, settings.me]);
   const [panel, setPanel] = useState<'info' | 'prep'>('info');
+  const [merging, setMerging] = useState(false);
   // The name filter of the database takes alternatives separated by semicolons, so a drill-down keeps
   // every spelling of the name – otherwise the games written differently drop out.
   const filterName = d.spellings.join('; ') || d.name;
@@ -109,6 +114,10 @@ function PlayerDossier({ name }: { name: string }) {
       <h1 className="ellip"><TitleBadge t={d.title} />{d.name}</h1>
       <span className="grow" />
       <PoolSwitch />
+      {d.games.length > 0 && !d.own && (
+        <button className="btn" onClick={() => setMerging(true)} title="Andere Schreibweisen dieses Spielers mit diesem Namen vereinen">Zusammenführen …</button>
+      )}
+      {merging && <MergeNames start={d.name} onClose={() => setMerging(false)} />}
       {d.games.length > 0 && (
         <button className="btn" onClick={() => drill({ white: filterName, ignoreColors: true, ...(d.vs ? { black: settings.me } : {}) })}>
           {d.vs ? 'Unsere Partien in der Datenbank' : 'In der Datenbank zeigen'}
