@@ -28,6 +28,13 @@ export interface Settings {
   bots: string; // annotator names counted as engine/bot (see annotator.ts)
   /** Engine threads, 0 = automatic (all cores but one). Only the multi-threaded build uses it. */
   threads: number;
+  /** Which online database the "Lichess" tab shows. */
+  explorerSrc: 'masters' | 'lichess';
+  /** The speeds and rating groups asked of the Lichess database; empty = all. */
+  lxSpeeds: string[];
+  lxRatings: number[];
+  /** Strength of Stockfish as an opponent (UCI_Elo); 0 = full strength. */
+  playElo: number;
 }
 
 export interface Filter {
@@ -88,7 +95,8 @@ interface State {
   reportRun: ReportRun | null;
 }
 
-const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, focus: false, scale: 1.3, bots: DEFAULT_BOTS, threads: 0 };
+const defaultSettings: Settings = { theme: 'dark', boardDim: 0, reportDepth: 14, multipv: 3, me: '', engineOn: true, focus: false, scale: 1.3, bots: DEFAULT_BOTS, threads: 0,
+  explorerSrc: 'masters', lxSpeeds: ['blitz', 'rapid', 'classical'], lxRatings: [1600, 1800, 2000, 2200, 2500], playElo: 1500 };
 
 function loadSettings(): Settings {
   try { return { ...defaultSettings, ...JSON.parse(localStorage.getItem('caissa.settings') || '{}') }; }

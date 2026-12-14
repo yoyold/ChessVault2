@@ -17,7 +17,7 @@ import { bump, saveSession, setSettings, startReport, state, stopReport, toast, 
 import { Node, START_FEN, addMove, deleteNode, isMainline, lastOfLine, mainline, pathTo, promote, stripSan } from '../lib/tree';
 import { engine, formatScore, PV, winPct } from '../lib/engine';
 import { findOpening } from '../lib/openings';
-import { CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass, nagColor } from '../lib/report';
+import { CLASS_INFO, CLASS_ORDER, countClasses, isError, isHighlight, MoveClass, nagColor, PHASES, PHASE_LABEL, phaseAccuracy } from '../lib/report';
 import { moveNag, NAG_GROUPS, NAG_SYMBOL, serializeGame } from '../lib/pgn';
 import { resultLabel } from '../lib/filter';
 import { addLines, DEFAULT_REP, repName, repsOf, sideName, targetRep, type Side } from '../lib/repertoire';
@@ -65,6 +65,23 @@ function pvSan(fen: string, pv: string[], max = 12): { text: string; first?: str
     ply++;
   }
   return { text: moves.map(m => m.label).join(' '), first, moves };
+}
+
+/** Strengths offered for a game against Stockfish; 0 is full strength. */
+const PLAY_ELOS = [1350, 1500, 1700, 1900, 2100, 2300, 2500, 2800, 0];
+const eloLabel = (e: number) => (e ? `${e} Elo` : 'Volle Stärke');
+
+/** A game against Stockfish from the position on the board: the side the user plays and the engine's strength. */
+interface VsEngine { color: 'white' | 'black'; elo: number }
+
+/** The verdict at the end of a game on the board, or null while it goes on. */
+function gameEnd(c: Chess): string | null {
+  if (c.isCheckmate()) return c.turn() === 'w' ? 'Schwarz gewinnt – Matt.' : 'Weiß gewinnt – Matt.';
+  if (c.isStalemate()) return 'Remis – Patt.';
+  if (c.isInsufficientMaterial()) return 'Remis – zu wenig Material.';
+  if (c.isThreefoldRepetition()) return 'Remis – dreifache Stellungswiederholung.';
+  if (c.isDraw()) return 'Remis – 50-Züge-Regel.';
+  return null;
 }
 
 /** Where a hovered engine move sits: which line and move, and the room around its row. */
@@ -136,6 +153,13 @@ export function AnalysisView() {
   // The report runs in the store (see `startReport`), so that leaving this view does not stop it.
   const progress = reportRun?.session === s ? reportRun : null;
   const [engineError, setEngineError] = useState(false);
+  // A game against Stockfish: while it runs, the engine's evaluation, lines and arrows stay hidden.
+  const [vs, setVs] = useState<VsEngine | null>(null);
+  const [vsDlg, setVsDlg] = useState(false);
+  const [vsThinking, setVsThinking] = useState(false);
+  // Counts up whenever the engine is to answer: at the start and after each move made on the board.
+  // Stepping through the game does not count, so going back to look at a move never sets it moving.
+  const [vsAsk, setVsAsk] = useState(0);
   const [shapeTick, setShapeTick] = useState(0);
   /** Sets or clears one symbol on `n`; at most one symbol of the same group survives. */
   const toggleNag = (n: Node, nag: number, group: number[]) => {
@@ -308,7 +332,7 @@ export function AnalysisView() {
   const onBoardMove = (from: string, to: string) => {
     const piece = chess.get(from as any);
     if (piece?.type === 'p' && (to[1] === '8' || to[1] === '1')) setPromo({ from, to });
-    else play({ from, to });
+    else { play({ from, to }); if (vs) setVsAsk(n => n + 1); }
   };
 
   // The keyboard handler is bound once; the shortcuts that act on React state reach it through this ref.
@@ -350,14 +374,14 @@ export function AnalysisView() {
   // ----- Live-Engine -----
   const gameOver = chess.isGameOver();
   // A passed move is only conceivable when the side to move is not in check.
-  const canThreat = !focus && !gameOver && !chess.isCheck() && settings.engineOn && !progress;
+  const canThreat = !focus && !gameOver && !chess.isCheck() && settings.engineOn && !progress && !vs;
   const threatOn = threat && canThreat;
   const anaFen = threatOn ? nullMoveFen(cur.fen) : cur.fen;
   useEffect(() => {
     setLines([]);
     setPeek(null);
     // In focus mode nothing of the engine is shown – not even its arrow – so it does not run either.
-    if (!settings.engineOn || focus || progress || gameOver) return;
+    if (!settings.engineOn || focus || progress || gameOver || vs) return;
     let last = 0;
     let timer: any;
     const { job, done } = engine.analyze(anaFen, { depth: 26, multipv: settings.multipv }, ls => {
@@ -367,7 +391,45 @@ export function AnalysisView() {
     });
     done.catch(() => setEngineError(true));
     return () => { clearTimeout(timer); job.cancel(); };
-  }, [anaFen, settings.engineOn, settings.multipv, focus, !!progress, gameOver]);
+  }, [anaFen, settings.engineOn, settings.multipv, focus, !!progress, gameOver, !!vs]);
+
+  // ----- Game against Stockfish -----
+  useEffect(() => {
+    if (!vs || !vsAsk) return;
+    const at = state.session.cur;
+    const c = new Chess(at.fen);
+    if (c.isGameOver() || (c.turn() === 'w') === (vs.color === 'white')) return;
+    setVsThinking(true);
+    const t0 = Date.now();
+    let alive = true;
+    let timer: any;
+    // A limited engine plays fast; a short pause keeps its reply from landing on the user's own move.
+    const { job, done } = engine.bestMove(at.fen, vs.elo ? { movetime: 700, elo: vs.elo } : { movetime: 1500 });
+    done.then(uci => {
+      if (!alive || !uci) return;
+      timer = setTimeout(() => {
+        if (!alive || state.session.cur !== at) return;
+        setVsThinking(false);
+        const before = at.children.length;
+        const n = addMove(at, { from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] });
+        if (!n) return;
+        if (at.children.length !== before) state.session.dirty = true;
+        go(n);
+      }, Math.max(0, 450 - (Date.now() - t0)));
+    }).catch(() => { setEngineError(true); setVsThinking(false); });
+    return () => { alive = false; clearTimeout(timer); job.cancel(); setVsThinking(false); };
+  }, [vs, vsAsk]);
+  const startVs = (color: 'white' | 'black') => {
+    const elo = state.settings.playElo;
+    setVsDlg(false);
+    setThreat(false);
+    setPlaying(false);
+    state.session.orientation = color;
+    bump();
+    setVs({ color, elo });
+    setVsAsk(n => n + 1); // the engine opens when it is its move
+  };
+  useEffect(() => { setVs(null); }, [root.id]);
 
   // ----- Autoplay -----
   useEffect(() => {
@@ -388,7 +450,7 @@ export function AnalysisView() {
     setPlaying(true);
   };
   // A dialog, a sheet or the context menu answers Escape itself, so it may not close the mode as well.
-  const overlay = !!promo || !!menu || sheet || editHeaders || pasteOpen || editor || orep || !!repPick;
+  const overlay = !!promo || !!menu || sheet || editHeaders || pasteOpen || editor || orep || !!repPick || vsDlg;
   keys.current = {
     auto: toggleAuto,
     threat: () => { if (canThreat) setThreat(t => !t); },
@@ -408,9 +470,9 @@ export function AnalysisView() {
   const shown = terminal ?? evalNow;
   const whitePct = winPct(shown);
   const shapes: DrawShape[] = [];
-  if (lines[0]?.pv[0]) shapes.push({ orig: lines[0].pv[0].slice(0, 2) as Key, dest: lines[0].pv[0].slice(2, 4) as Key, brush: threatOn ? 'threat' : 'engine' });
+  if (!vs && lines[0]?.pv[0]) shapes.push({ orig: lines[0].pv[0].slice(0, 2) as Key, dest: lines[0].pv[0].slice(2, 4) as Key, brush: threatOn ? 'threat' : 'engine' });
   const better = report && posIdx > 0 && curMove && isError(curMove.cls) ? report.evals[posIdx - 1] : null;
-  if (better?.best) shapes.push({ orig: better.best.slice(0, 2) as Key, dest: better.best.slice(2, 4) as Key, brush: 'better' });
+  if (!vs && better?.best) shapes.push({ orig: better.best.slice(0, 2) as Key, dest: better.best.slice(2, 4) as Key, brush: 'better' });
   // The symbol on the board: the one the owner set themselves comes first – it is their own verdict and
   // the only one a move in a variation can have, because the report only covers the main line.
   const ownNag = moveNag(cur.nags);
@@ -433,6 +495,11 @@ export function AnalysisView() {
   // contradict the opening named in the Eröffnungsbaum. The file's header stands in where we have none.
   const eco = (standard ? findOpening(line.slice(0, 36).map(n => n.fen))?.eco : '') || h.ECO;
   const counts = report ? countClasses(report, root.fen.split(' ')[1] === 'w') : null;
+  // The positions before each move of the report: the start and the position after every move but the last.
+  const phaseAcc = useMemo(
+    () => (report ? phaseAccuracy(report, [root.fen, ...line.slice(0, report.moves.length - 1).map(n => n.fen)]) : null),
+    [report, line.length, root],
+  );
 
   const jumpToClass = (cls: MoveClass, side: 0 | 1) => {
     if (!report) return;
@@ -550,8 +617,26 @@ export function AnalysisView() {
       )}
     </div>
   );
+  const vsEnd = vs ? gameEnd(chess) : null;
+  const vsCard = vs && (
+    <div className={'card engine vs-card' + (phone ? ' engine-strip' : '')}>
+      <div className="engine-head">
+        <span className="vs-title">♟ Gegen Stockfish · {eloLabel(vs.elo)}</span>
+        <span className="muted engine-depth">
+          {vsEnd ?? (vsThinking ? 'Stockfish überlegt …' : (turn === vs.color ? 'Du bist am Zug' : 'Stockfish ist am Zug'))}
+        </span>
+        <span className="grow" />
+        {!vsEnd && turn !== vs.color && !vsThinking && (
+          <button className="btn small" onClick={() => setVsAsk(n => n + 1)} title="Stockfish in dieser Stellung ziehen lassen">Stockfish ziehen lassen</button>
+        )}
+        <button className="btn small" onClick={() => setVs(null)} title="Partie beenden – die Züge bleiben in der Notation">Beenden</button>
+      </div>
+      {!phone && <div className="vs-note">Du spielst {vs.color === 'white' ? 'Weiß' : 'Schwarz'}. Bewertung und Engine-Varianten sind bis zum Ende ausgeblendet; die Züge landen in der Notation.</div>}
+    </div>
+  );
   const menuItems = (
     <>
+      <button onClick={() => (vs ? setVs(null) : setVsDlg(true))}>{vs ? 'Partie gegen Stockfish beenden' : 'Gegen Stockfish spielen …'}</button>
       <button onClick={() => setEditHeaders(true)}>Partiedaten bearbeiten</button>
       {!s.rep && standard && cur !== root && <button onClick={() => toRep('w')}>Variante ins Weiß-Repertoire{repsOf('w', reps).length > 1 ? ' …' : ''}</button>}
       {!s.rep && standard && cur !== root && <button onClick={() => toRep('b')}>Variante ins Schwarz-Repertoire{repsOf('b', reps).length > 1 ? ' …' : ''}</button>}
@@ -584,10 +669,10 @@ export function AnalysisView() {
   return (
     <div className={'analysis' + (focus ? ' focus' : '')} style={{ ['--board-h' as any]: boardH + 'px' }}>
       <div className="board-col" ref={boardCol}>
-        {phone && !focus && engineCard}
+        {phone && !focus && (vsCard || engineCard)}
         {playerBar(top)}
         <div className="board-row" ref={boardRow}>
-          {!focus && (
+          {!focus && !vs && (
             <div className={'evalbar ' + s.orientation} title={formatScore(shown)}>
               <div className="evalbar-white" style={{ height: `${whitePct}%` }} />
               <span className={'evalbar-num ' + (whitePct >= 50 ? 'onwhite' : 'onblack')}>{formatScore(shown)}</span>
@@ -609,7 +694,7 @@ export function AnalysisView() {
               <div className="promo" onClick={() => setPromo(null)}>
                 <div className="promo-box">
                   {(['q', 'r', 'b', 'n'] as const).map(p => (
-                    <button key={p} onClick={e => { e.stopPropagation(); play({ ...promo, promotion: p }); setPromo(null); }}>
+                    <button key={p} onClick={e => { e.stopPropagation(); play({ ...promo, promotion: p }); setPromo(null); if (vs) setVsAsk(n => n + 1); }}>
                       {{ q: turn === 'white' ? '♕' : '♛', r: turn === 'white' ? '♖' : '♜', b: turn === 'white' ? '♗' : '♝', n: turn === 'white' ? '♘' : '♞' }[p]}
                     </button>
                   ))}
@@ -630,6 +715,11 @@ export function AnalysisView() {
             disabled={!root.children.length}
             title={playing ? 'Wiedergabe anhalten (Leertaste)' : 'Partie abspielen (Leertaste)'}
           >{playing ? '⏸ Pause' : '▶ Abspielen'}</button>
+          <button
+            className={'btn' + (vs ? ' on' : '')}
+            onClick={() => (vs ? setVs(null) : setVsDlg(true))}
+            title={vs ? 'Partie gegen Stockfish beenden' : 'Aus dieser Stellung gegen Stockfish spielen'}
+          >♟ Spielen</button>
           <span className="grow" />
           <button className="btn" onClick={() => { s.orientation = s.orientation === 'white' ? 'black' : 'white'; bump(); }} title="Brett drehen (F)">⇅ Drehen</button>
           <button
@@ -661,14 +751,14 @@ export function AnalysisView() {
           </details>
         </div>}
 
-        {!phone && engineCard}
+        {!phone && (vsCard || engineCard)}
 
         <div className="card tabs-card">
           <div className="tabs">
             <button className={tab === 'moves' ? 'on' : ''} onClick={() => setTab('moves')}>Notation</button>
             <button className={tab === 'report' ? 'on' : ''} onClick={() => setTab('report')}>Report</button>
             <button className={tab === 'explorer' ? 'on' : ''} onClick={() => setTab('explorer')}>Eröffnungsbaum</button>
-            <button className={tab === 'masters' ? 'on' : ''} onClick={() => setTab('masters')}>Meister</button>
+            <button className={tab === 'masters' ? 'on' : ''} onClick={() => setTab('masters')} title="Meisterdatenbank und Lichess-Partien">Lichess</button>
             {tbOn && <button className={tab === 'tb' ? 'on' : ''} onClick={() => setTab('tb')} title={`Fehlerfreies Endspiel aus der Tablebase (bis ${MAX_MEN} Steine)`}>Endspiel</button>}
             <button className={tab === 'time' ? 'on' : ''} onClick={() => setTab('time')}>Zeit{hasTimes(line) || h[TIME_NOTE_HEADER] ? ' •' : ''}</button>
             <button className={tab === 'note' ? 'on' : ''} onClick={() => setTab('note')}>Notiz{noteFor(cur.fen) ? ' •' : ''}</button>
@@ -750,6 +840,19 @@ export function AnalysisView() {
                     <div className="acc-card w"><span>{name('White')}</span><b>{report.accW.toFixed(1)}</b><small>Genauigkeit</small></div>
                     <div className="acc-card b"><span>{name('Black')}</span><b>{report.accB.toFixed(1)}</b><small>Genauigkeit</small></div>
                   </div>
+                  {phaseAcc && Object.keys(phaseAcc).length > 0 && (
+                    <table className="class-table phase-table" title="Genauigkeit nach Partiephase">
+                      <tbody>
+                        {PHASES.filter(p => phaseAcc[p]).map(p => (
+                          <tr key={p}>
+                            <td className="num">{phaseAcc[p]!.w?.toFixed(1) ?? '–'}</td>
+                            <td>{PHASE_LABEL[p]}</td>
+                            <td className="num">{phaseAcc[p]!.b?.toFixed(1) ?? '–'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                   <EvalGraph report={report} line={line} current={posIdx} onPick={i => go(i === 0 ? root : line[i - 1])} />
                   <table className="class-table">
                     <tbody>
@@ -852,6 +955,23 @@ export function AnalysisView() {
             <button onClick={() => { const p = deleteNode(menu.node); s.dirty = true; go(p); }}>Ab hier löschen</button>
           </MenuPop>
         </div>
+      )}
+      {vsDlg && (
+        <Modal title="Gegen Stockfish spielen" onClose={() => setVsDlg(false)}>
+          <p className="muted">Gespielt wird ab der Stellung auf dem Brett. Die Züge kommen als Variante in die Notation; zum Zurücknehmen einfach einen Zug zurückgehen und anders ziehen.</p>
+          <div className="form-grid">
+            <Field label="Spielstärke von Stockfish">
+              <select value={settings.playElo} onChange={e => setSettings({ playElo: +e.target.value })}>
+                {PLAY_ELOS.map(e => <option key={e} value={e}>{eloLabel(e)}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="row">
+            <button className="btn primary" onClick={() => startVs('white')}>Ich spiele Weiß</button>
+            <button className="btn primary" onClick={() => startVs('black')}>Ich spiele Schwarz</button>
+            <button className="btn" onClick={() => startVs(turn)}>Seite am Zug ({turn === 'white' ? 'Weiß' : 'Schwarz'})</button>
+          </div>
+        </Modal>
       )}
       {editHeaders && <HeaderDialog onClose={() => setEditHeaders(false)} />}
       {pasteOpen && <PasteDialog onClose={() => setPasteOpen(false)} />}

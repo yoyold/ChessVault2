@@ -6,10 +6,16 @@
  * Anonymous requests are allowed (they were token-only for a while after the DDoS of early 2026) and
  * the endpoint sends CORS headers, so the browser can ask directly. Lichess allows 20 requests per
  * minute and indexes 50 plies deep; both limits are enforced here.
+ *
+ * The Lichess database (`/lichess`, the games played on lichess.org, by speed and rating) answers only
+ * with a Lichess access token. The token needs no scope; it is kept in this browser alone
+ * (`caissa.lichessToken`) and sent to the explorer only. Both databases share the one rate limit.
  */
 import { posKey } from './posindex';
 
 const API = 'https://explorer.lichess.ovh/masters';
+const LICHESS_API = 'https://explorer.lichess.ovh/lichess';
+const TOKEN_KEY = 'caissa.lichessToken';
 const EXPORT = 'https://lichess.org/game/export';
 
 /** Depth the explorer indexes; beyond it every position is empty. */
@@ -39,6 +45,7 @@ export interface MasterGame {
   blackElo: number;
   result: string; // '1-0' | '0-1' | '1/2-1/2', as in GameMeta
   year: number;
+  speed?: string; // Lichess games only: bullet, blitz, rapid, …
 }
 
 export interface MasterData {
@@ -55,7 +62,7 @@ interface RawMove {
   averageRating: number | null; opening: { eco: string; name: string } | null;
 }
 interface RawGame {
-  id: string; winner: 'white' | 'black' | null; year: number;
+  id: string; winner: 'white' | 'black' | null; year?: number; month?: string; speed?: string;
   white: { name: string; rating: number }; black: { name: string; rating: number };
 }
 interface Raw { white: number; draws: number; black: number; moves: RawMove[]; topGames: RawGame[] }
@@ -112,29 +119,79 @@ const parse = (raw: Raw): MasterData => ({
     black: g.black.name,
     blackElo: g.black.rating,
     result: g.winner === 'white' ? '1-0' : g.winner === 'black' ? '0-1' : '1/2-1/2',
-    year: g.year,
+    year: g.year ?? (parseInt(g.month ?? '', 10) || 0),
+    ...(g.speed ? { speed: g.speed } : {}),
   })),
 });
 
-/** Which moves masters played from this position, and the most notable games that reached it. */
-export async function fetchMasters(fen: string, signal?: AbortSignal): Promise<MasterData> {
-  const key = posKey(fen);
+/** Sends one explorer request inside the rate limit and caches the answer under `key`. */
+async function ask(url: string, key: string, init: RequestInit, unreachable: string, signal?: AbortSignal): Promise<MasterData> {
   const hit = cache.get(key);
   if (hit) return hit;
   await slot(signal);
-  const p = new URLSearchParams({ fen, moves: String(MOVES), topGames: String(TOP_GAMES) });
   let res: Response;
   try {
-    res = await fetch(`${API}?${p}`, { signal });
+    res = await fetch(url, { ...init, signal });
   } catch (e) {
     if (aborted(e)) throw e;
-    throw new Error('Meisterdatenbank nicht erreichbar.');
+    throw new Error(unreachable);
   }
+  if (res.status === 401) throw new Error('Lichess hat das Zugriffstoken abgelehnt – bitte in den Einstellungen prüfen.');
   if (res.status === 429) throw new Error('Lichess meldet zu viele Anfragen – bitte eine Minute warten.');
   if (!res.ok) throw new Error(`Lichess-Fehler ${res.status}`);
   const data = parse(await res.json());
   cache.set(key, data);
   return data;
+}
+
+/** Which moves masters played from this position, and the most notable games that reached it. */
+export async function fetchMasters(fen: string, signal?: AbortSignal): Promise<MasterData> {
+  const p = new URLSearchParams({ fen, moves: String(MOVES), topGames: String(TOP_GAMES) });
+  return ask(`${API}?${p}`, posKey(fen), {}, 'Meisterdatenbank nicht erreichbar.', signal);
+}
+
+// ---- The Lichess database ----
+
+/** Speeds the explorer knows, in the order the panel shows them. */
+export const SPEEDS = ['ultraBullet', 'bullet', 'blitz', 'rapid', 'classical', 'correspondence'] as const;
+export type Speed = typeof SPEEDS[number];
+/** Rating groups: each stands for the games from that rating up to the next group. */
+export const RATINGS = [400, 1000, 1200, 1400, 1600, 1800, 2000, 2200, 2500] as const;
+
+export interface LichessQuery { speeds: string[]; ratings: number[] }
+
+export function getLichessToken(): string {
+  try { return localStorage.getItem(TOKEN_KEY) ?? ''; } catch { return ''; }
+}
+export function setLichessToken(t: string) {
+  const v = t.trim();
+  if (v) localStorage.setItem(TOKEN_KEY, v); else localStorage.removeItem(TOKEN_KEY);
+}
+
+/** The query as the explorer wants it; an empty choice means all of them, as on lichess.org. */
+function lichessParams(fen: string, q: LichessQuery): URLSearchParams {
+  const speeds = SPEEDS.filter(s => q.speeds.includes(s));
+  const ratings = RATINGS.filter(r => q.ratings.includes(r));
+  const p = new URLSearchParams({ variant: 'standard', fen, moves: String(MOVES), topGames: String(TOP_GAMES), recentGames: '0' });
+  if (speeds.length) p.set('speeds', speeds.join(','));
+  if (ratings.length) p.set('ratings', ratings.join(','));
+  return p;
+}
+
+const lichessKey = (fen: string, q: LichessQuery) => {
+  const p = lichessParams(fen, q);
+  return `li|${posKey(fen)}|${p.get('speeds') ?? ''}|${p.get('ratings') ?? ''}`;
+};
+
+/** The answer for a position and choice if it has been fetched before. */
+export const cachedLichess = (fen: string, q: LichessQuery): MasterData | undefined => cache.get(lichessKey(fen, q));
+
+/** Which moves were played on lichess.org from this position, for the chosen speeds and ratings. */
+export async function fetchLichessDb(fen: string, q: LichessQuery, signal?: AbortSignal): Promise<MasterData> {
+  const token = getLichessToken();
+  if (!token) throw new Error('Für die Lichess-Datenbank ist ein Lichess-Zugriffstoken nötig (Einstellungen → Lichess).');
+  return ask(`${LICHESS_API}?${lichessParams(fen, q)}`, lichessKey(fen, q), { headers: { Authorization: `Bearer ${token}` } },
+    'Lichess-Datenbank nicht erreichbar.', signal);
 }
 
 /** The PGN of a master game, to look at it on the board. */

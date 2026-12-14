@@ -6,7 +6,24 @@ export interface PV {
   pv: string[]; // UCI moves
 }
 
-export interface AnalyzeOpts { depth?: number; movetime?: number; multipv?: number }
+export interface AnalyzeOpts {
+  depth?: number; movetime?: number; multipv?: number;
+  /** Play at this rating (UCI_LimitStrength); unset = full strength. */
+  elo?: number;
+}
+
+/** The range of UCI_Elo Stockfish accepts. */
+export const ELO_MIN = 1320, ELO_MAX = 3190;
+
+/**
+ * The options a search needs for its strength, given whether the engine is limited right now: nothing
+ * when it already plays as asked, so a plain analysis after a plain analysis sends no extra command.
+ */
+export function strengthCommands(elo: number | undefined, limited: boolean): string[] {
+  if (!elo) return limited ? ['setoption name UCI_LimitStrength value false'] : [];
+  const v = Math.round(Math.min(ELO_MAX, Math.max(ELO_MIN, elo)));
+  return ['setoption name UCI_LimitStrength value true', `setoption name UCI_Elo value ${v}`];
+}
 
 export class Job {
   cancelled = false;
@@ -79,6 +96,8 @@ export class Engine {
   setup: EngineSetup | null = null;
   private wanted = 0;
   private fellBack = false;
+  /** Whether UCI_LimitStrength is on in the running engine. */
+  private limited = false;
 
   post(cmd: string) { this.worker?.postMessage(cmd); }
 
@@ -122,7 +141,7 @@ export class Engine {
           if (s.file === MULTI) this.post(`setoption name Threads value ${s.threads}`);
           this.post(`setoption name Hash value ${s.hash}`);
           this.post('isready');
-        } else if (line === 'readyok') { clearTimeout(timer); this.setup = s; resolve(); }
+        } else if (line === 'readyok') { clearTimeout(timer); this.setup = s; this.limited = false; resolve(); }
         this.listener?.(line);
       };
       this.post('uci');
@@ -137,7 +156,19 @@ export class Engine {
     return { job, done };
   }
 
-  private async exec(fen: string, opts: AnalyzeOpts, job: Job, onUpdate?: (lines: PV[]) => void): Promise<PV[]> {
+  /**
+   * The move the engine chooses – with `elo` set, a weaker one than its main line. Resolves to null when
+   * the job is cancelled or there is no move.
+   */
+  bestMove(fen: string, opts: AnalyzeOpts): { job: Job; done: Promise<string | null> } {
+    const job = new Job(this);
+    let best: string | null = null;
+    const done = this.chain.then(() => this.exec(fen, opts, job, undefined, m => { best = m; })).then(() => (job.cancelled ? null : best));
+    this.chain = done.catch(() => {});
+    return { job, done };
+  }
+
+  private async exec(fen: string, opts: AnalyzeOpts, job: Job, onUpdate?: (lines: PV[]) => void, onBest?: (uci: string | null) => void): Promise<PV[]> {
     if (job.cancelled) return [];
     await this.init();
     if (job.cancelled) return [];
@@ -162,6 +193,8 @@ export class Engine {
           if (!job.cancelled) onUpdate?.(lines.filter(Boolean));
         } else if (line.startsWith('bestmove')) {
           this.listener = null;
+          const m = line.split(/\s+/)[1];
+          onBest?.(m && m !== '(none)' ? m : null);
           resolve(lines.filter(Boolean));
         }
       };
@@ -172,6 +205,8 @@ export class Engine {
         this.post(`setoption name Threads value ${threads}`);
         this.setup = { ...this.setup, threads };
       }
+      for (const cmd of strengthCommands(opts.elo, this.limited)) this.post(cmd);
+      this.limited = !!opts.elo;
       this.post(`setoption name MultiPV value ${multipv}`);
       this.post(`position fen ${fen}`);
       this.post(opts.movetime ? `go movetime ${opts.movetime}` : `go depth ${opts.depth ?? 16}`);

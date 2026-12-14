@@ -181,7 +181,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .clock-chip { margin-left: auto; font-family: var(--mono); font-size: calc(13 * var(--u)); background: var(--raised); border: 1px solid var(--line); border-radius: calc(4 * var(--u)); padding: 0 calc(7 * var(--u)); }
 .acc-chip + .clock-chip { margin-left: calc(10 * var(--u)); }
 .acc-chip { margin-left: auto; font-family: var(--mono); font-size: calc(12.5 * var(--u)); color: var(--text2); }
-.nav-row { display: flex; gap: calc(6 * var(--u)); padding-left: calc(26 * var(--u)); margin-top: calc(2 * var(--u)); } .nav-row .btn { min-width: calc(44 * var(--u)); }
+.nav-row { display: flex; flex-wrap: wrap; gap: calc(6 * var(--u)); padding-left: calc(26 * var(--u)); margin-top: calc(2 * var(--u)); } .nav-row .btn { min-width: calc(44 * var(--u)); }
 .promo { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); display: grid; place-items: center; z-index: 10; }
 .promo-box { display: flex; gap: calc(6 * var(--u)); background: var(--surface); padding: calc(8 * var(--u)); border-radius: calc(6 * var(--u)); border: 1px solid var(--line-strong); }
 .promo-box button { font-size: calc(38 * var(--u)); width: calc(60 * var(--u)); height: calc(60 * var(--u)); border-radius: calc(4 * var(--u)); border: 1px solid var(--line); background: var(--raised); cursor: pointer; }
@@ -296,6 +296,7 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .eg-tip b { font-family: var(--mono); font-weight: 600; margin-left: calc(6 * var(--u)); }
 .class-table { width: 100%; border-collapse: collapse; margin: calc(8 * var(--u)) 0; }
 .class-table td { padding: calc(3 * var(--u)) calc(12 * var(--u)); } .class-table td:nth-child(2) { text-align: left; width: 44%; } .class-table td.num { font-weight: 600; font-size: calc(14 * var(--u)); }
+.phase-table { margin-top: 0; } .phase-table td { color: var(--muted); } .phase-table td.num { font-size: calc(13 * var(--u)); color: var(--text); }
 .class-table tr td:first-child, .class-table tr td:last-child { text-align: right; }
 .link { cursor: pointer; } .link:hover { color: var(--accent); }
 .cls-dot { display: inline-block; min-width: calc(20 * var(--u)); height: calc(20 * var(--u)); border-radius: calc(10 * var(--u)); color: #fff; font: 700 calc(11 * var(--u))/calc(20 * var(--u)) var(--mono); text-align: center; margin-right: calc(8 * var(--u)); padding: 0 calc(3 * var(--u)); vertical-align: 1px; }
@@ -306,6 +307,10 @@ cg-board square.check { background: radial-gradient(ellipse at center, rgba(207,
 .progress { height: calc(4 * var(--u)); background: var(--raised); overflow: hidden; margin: calc(12 * var(--u)) 0; }
 .progress > div { height: 100%; background: var(--accent); transition: width .2s; }
 
+.exp-src { padding: calc(10 * var(--u)) calc(12 * var(--u)) 0; display: flex; flex-direction: column; gap: calc(6 * var(--u)); align-items: flex-start; }
+.chips { display: flex; flex-wrap: wrap; gap: calc(4 * var(--u)); }
+.chip { border: 1px solid var(--line-strong); background: none; color: var(--muted); border-radius: calc(12 * var(--u)); padding: calc(2 * var(--u)) calc(9 * var(--u)); font-size: calc(12 * var(--u)); cursor: pointer; }
+.chip.on { background: var(--raised); color: var(--text); border-color: var(--accent); }
 .exp-head { padding: calc(10 * var(--u)) calc(12 * var(--u)); display: flex; flex-direction: column; }
 .exp-head strong { font-family: var(--head); font-weight: 600; }
 .exp-err { color: var(--danger); font-size: calc(13 * var(--u)); }
@@ -750,6 +755,9 @@ input.player-search { width: calc(220 * var(--u)); max-width: 100%; }
 .tb-chip.win { background: color-mix(in srgb, var(--good) 22%, transparent); border-color: var(--good); color: var(--text); }
 .tb-chip.draw { background: color-mix(in srgb, var(--muted) 16%, transparent); }
 .tb-chip.loss { background: color-mix(in srgb, var(--danger) 20%, transparent); border-color: var(--danger); color: var(--text); }
+.vs-note { padding: calc(4 * var(--u)) calc(12 * var(--u)) calc(8 * var(--u)); color: var(--muted); font-size: calc(12 * var(--u)); }
+.vs-card .vs-title { font-weight: 600; white-space: nowrap; }
+.vs-card .engine-depth { white-space: nowrap; }
 .threat-note { padding: calc(3 * var(--u)) calc(12 * var(--u)); color: var(--danger); font-size: calc(13 * var(--u)); }
 .pv.pv-threat { cursor: default; }
 .engine-head .thr { flex: none; }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineSetup, formatScore, winPct } from './engine';
+import { ELO_MAX, ELO_MIN, engineSetup, formatScore, strengthCommands, winPct } from './engine';
 
 describe('engine helpers', () => {
   it('formats scores', () => {
@@ -50,5 +50,19 @@ describe('engine setup', () => {
     expect(engineSetup({ isolated: false, memory: 4 }).hash).toBe(64);
     expect(engineSetup({ isolated: false }).hash).toBe(64);
     expect(engineSetup({ isolated: false, touch: true }).hash).toBe(32);
+  });
+});
+
+describe('playing strength', () => {
+  it('limits the engine to the rating asked for, inside the range it accepts', () => {
+    expect(strengthCommands(1500, false)).toEqual(['setoption name UCI_LimitStrength value true', 'setoption name UCI_Elo value 1500']);
+    expect(strengthCommands(800, true)[1]).toBe(`setoption name UCI_Elo value ${ELO_MIN}`);
+    expect(strengthCommands(4000, false)[1]).toBe(`setoption name UCI_Elo value ${ELO_MAX}`);
+  });
+
+  it('lifts the limit again for full strength, and sends nothing when there is none', () => {
+    expect(strengthCommands(undefined, true)).toEqual(['setoption name UCI_LimitStrength value false']);
+    expect(strengthCommands(0, true)).toEqual(['setoption name UCI_LimitStrength value false']);
+    expect(strengthCommands(undefined, false)).toEqual([]);
   });
 });
