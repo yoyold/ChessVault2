@@ -87,13 +87,13 @@ describe('analyzeGame', () => {
     expect(r3.moves[0]).toMatchObject({ cls: 'forced', acc: 100 });
   });
 
-  it('limits the time of every search, so a position that never reaches the depth cannot stall the report', async () => {
+  it('searches with one thread and a time limit, so a position that never reaches the depth cannot stall the report', async () => {
     scripted.clear();
     const g = parseGame('1. e4 e5 *');
     for (const depth of [10, 14, 18, 22]) {
       searches.length = 0;
       await analyzeGame(START_FEN, mainline(g.root), depth, () => {}, { cancelled: false });
-      expect(searches).toEqual(Array(3).fill({ depth, movetime: reportMovetime(depth), multipv: 2 }));
+      expect(searches).toEqual(Array(3).fill({ depth, movetime: reportMovetime(depth), multipv: 2, threads: 1 }));
       expect(reportMovetime(depth)).toBeGreaterThan(0);
     }
     expect(reportMovetime(22)).toBeGreaterThan(reportMovetime(14)); // a deeper report may take longer

@@ -132,6 +132,13 @@ function accuracyOf(list: number[]): number {
  */
 export const reportMovetime = (depth: number) => (depth <= 14 ? 5000 : depth <= 18 ? 15000 : 30000);
 
+/**
+ * A report searches to a fixed depth, and more threads do not get there sooner: they search many times
+ * the nodes for the same depth (at depth 14, seven threads took twice as long as one). They pay off
+ * where the time is open, in the analysis at the board.
+ */
+const REPORT_THREADS = 1;
+
 /** Analyses the main line move by move and builds the game report. */
 export async function analyzeGame(
   rootFen: string,
@@ -151,7 +158,7 @@ export async function analyzeGame(
     const term = terminalEval(c);
     if (term) { evals.push(term); seconds.push(undefined); }
     else {
-      const { job, done } = engine.analyze(fens[i], { depth, movetime: reportMovetime(depth), multipv: 2 });
+      const { job, done } = engine.analyze(fens[i], { depth, movetime: reportMovetime(depth), multipv: 2, threads: REPORT_THREADS });
       ctl.job = job;
       const pvs = await done;
       if (ctl.cancelled) return null;
