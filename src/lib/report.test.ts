@@ -1,16 +1,19 @@
 // The game report with a scripted engine instead of Stockfish: classification, accuracy and error counts.
 import { describe, expect, it, vi } from 'vitest';
 import { Chess } from 'chess.js';
-import type { PV } from './engine';
+import type { AnalyzeOpts, PV } from './engine';
 
 // Scores per position (by FEN prefix) the fake engine returns; anything else is level.
 const scripted = new Map<string, PV[]>();
+/** The options of every search the report asked for. */
+const searches: AnalyzeOpts[] = [];
 vi.mock('./engine', async orig => {
   const real = await orig<typeof import('./engine')>();
   return {
     ...real,
     engine: {
-      analyze: (fen: string) => {
+      analyze: (fen: string, opts: AnalyzeOpts) => {
+        searches.push(opts);
         const key = fen.split(' ').slice(0, 2).join(' ');
         const c = new Chess(fen);
         const first = c.moves({ verbose: true })[0];
@@ -21,7 +24,7 @@ vi.mock('./engine', async orig => {
   };
 });
 
-const { analyzeGame, countClasses, errorCounts, gamePhases, isError, phaseAccuracy } = await import('./report');
+const { analyzeGame, countClasses, errorCounts, gamePhases, isError, phaseAccuracy, reportMovetime } = await import('./report');
 type Report = import('./report').Report;
 const { parseGame } = await import('./pgn');
 const { mainline, START_FEN } = await import('./tree');
@@ -82,6 +85,18 @@ describe('analyzeGame', () => {
     const g3 = parseGame(`[FEN "${fen3}"]\n[SetUp "1"]\n\n1... Kg8 *`);
     const r3 = (await analyzeGame(fen3, mainline(g3.root), 10, () => {}, { cancelled: false }))!;
     expect(r3.moves[0]).toMatchObject({ cls: 'forced', acc: 100 });
+  });
+
+  it('limits the time of every search, so a position that never reaches the depth cannot stall the report', async () => {
+    scripted.clear();
+    const g = parseGame('1. e4 e5 *');
+    for (const depth of [10, 14, 18, 22]) {
+      searches.length = 0;
+      await analyzeGame(START_FEN, mainline(g.root), depth, () => {}, { cancelled: false });
+      expect(searches).toEqual(Array(3).fill({ depth, movetime: reportMovetime(depth), multipv: 2 }));
+      expect(reportMovetime(depth)).toBeGreaterThan(0);
+    }
+    expect(reportMovetime(22)).toBeGreaterThan(reportMovetime(14)); // a deeper report may take longer
   });
 
   it('returns null when cancelled', async () => {

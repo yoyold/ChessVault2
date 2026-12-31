@@ -7,6 +7,7 @@ export interface PV {
 }
 
 export interface AnalyzeOpts {
+  /** With both set, the search ends at whichever is reached first. */
   depth?: number; movetime?: number; multipv?: number;
   /** Play at this rating (UCI_LimitStrength); unset = full strength. */
   elo?: number;
@@ -23,6 +24,12 @@ export function strengthCommands(elo: number | undefined, limited: boolean): str
   if (!elo) return limited ? ['setoption name UCI_LimitStrength value false'] : [];
   const v = Math.round(Math.min(ELO_MAX, Math.max(ELO_MIN, elo)));
   return ['setoption name UCI_LimitStrength value true', `setoption name UCI_Elo value ${v}`];
+}
+
+/** The UCI command that starts a search: by depth, by time (ms), or by depth with a time limit. */
+export function goCommand(opts: Pick<AnalyzeOpts, 'depth' | 'movetime'>): string {
+  if (!opts.movetime) return `go depth ${opts.depth ?? 16}`;
+  return `go ${opts.depth ? `depth ${opts.depth} ` : ''}movetime ${opts.movetime}`;
 }
 
 export class Job {
@@ -209,7 +216,7 @@ export class Engine {
       this.limited = !!opts.elo;
       this.post(`setoption name MultiPV value ${multipv}`);
       this.post(`position fen ${fen}`);
-      this.post(opts.movetime ? `go movetime ${opts.movetime}` : `go depth ${opts.depth ?? 16}`);
+      this.post(goCommand(opts));
       if (job.cancelled) this.post('stop');
     });
   }

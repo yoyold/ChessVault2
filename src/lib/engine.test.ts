@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ELO_MAX, ELO_MIN, engineSetup, formatScore, strengthCommands, winPct } from './engine';
+import { ELO_MAX, ELO_MIN, engineSetup, formatScore, goCommand, strengthCommands, winPct } from './engine';
 
 describe('engine helpers', () => {
   it('formats scores', () => {
@@ -50,6 +50,15 @@ describe('engine setup', () => {
     expect(engineSetup({ isolated: false, memory: 4 }).hash).toBe(64);
     expect(engineSetup({ isolated: false }).hash).toBe(64);
     expect(engineSetup({ isolated: false, touch: true }).hash).toBe(32);
+  });
+});
+
+describe('search command', () => {
+  it('searches by depth, by time, or by depth with a time limit', () => {
+    expect(goCommand({})).toBe('go depth 16');
+    expect(goCommand({ depth: 26 })).toBe('go depth 26');
+    expect(goCommand({ movetime: 700 })).toBe('go movetime 700');
+    expect(goCommand({ depth: 14, movetime: 5000 })).toBe('go depth 14 movetime 5000');
   });
 });
 
