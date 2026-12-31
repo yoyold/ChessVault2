@@ -126,6 +126,12 @@ function accuracyOf(list: number[]): number {
   return Math.round(((mean + harm) / 2) * 10) / 10;
 }
 
+/**
+ * The longest a report searches one position, in ms. Normally the depth is reached well before; but in
+ * some endgames the multi-threaded engine never completes it, and the report would wait there forever.
+ */
+export const reportMovetime = (depth: number) => (depth <= 14 ? 5000 : depth <= 18 ? 15000 : 30000);
+
 /** Analyses the main line move by move and builds the game report. */
 export async function analyzeGame(
   rootFen: string,
@@ -145,7 +151,7 @@ export async function analyzeGame(
     const term = terminalEval(c);
     if (term) { evals.push(term); seconds.push(undefined); }
     else {
-      const { job, done } = engine.analyze(fens[i], { depth, multipv: 2 });
+      const { job, done } = engine.analyze(fens[i], { depth, movetime: reportMovetime(depth), multipv: 2 });
       ctl.job = job;
       const pvs = await done;
       if (ctl.cancelled) return null;
