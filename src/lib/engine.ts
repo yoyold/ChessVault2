@@ -9,6 +9,8 @@ export interface PV {
 export interface AnalyzeOpts {
   /** With both set, the search ends at whichever is reached first. */
   depth?: number; movetime?: number; multipv?: number;
+  /** Threads for this search, never more than the engine is set to; unset = all of them. */
+  threads?: number;
   /** Play at this rating (UCI_LimitStrength); unset = full strength. */
   elo?: number;
 }
@@ -207,7 +209,8 @@ export class Engine {
       };
       job.started = true;
       // A changed thread count applies between two searches, never during one.
-      const threads = this.plan().threads;
+      const all = this.plan().threads;
+      const threads = Math.min(opts.threads ?? all, all);
       if (this.setup?.file === MULTI && this.setup.threads !== threads) {
         this.post(`setoption name Threads value ${threads}`);
         this.setup = { ...this.setup, threads };

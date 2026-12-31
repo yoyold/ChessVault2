@@ -253,6 +253,8 @@ function ThreadsField({ threads }: { threads: number }) {
       {multi && threads === cores ? ' – alle gemeldeten Prozessoren belegt, die Oberfläche kann dabei stocken.' : ''}
       {multi && threads > cores ? ' – mehr Threads, als der Browser meldet: nur sinnvoll, wenn der Rechner wirklich so viele logische Prozessoren hat.' : ''}
       <br />
+      Partie-Reports rechnen immer mit einem Thread: Bis zu einer festen Tiefe sind mehr Threads nicht schneller.
+      <br />
       Der Browser meldet {cores === 1 ? '1 logischen Prozessor' : `${cores} logische Prozessoren`} – im Task-Manager
       „Logische Prozessoren“, nicht „Kerne“. Manche Browser melden weniger, als der Rechner hat (Brave würfelt den Wert,
       Schutz gegen Fingerprinting senkt ihn); dann lässt sich die Zahl trotzdem höher stellen.
